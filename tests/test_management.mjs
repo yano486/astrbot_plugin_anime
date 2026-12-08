@@ -15,6 +15,7 @@ class Element {
   children = [];
   disabled = false;
   hidden = false;
+  classList = { toggle() {}, add() {}, remove() {} };
   set innerHTML(value) { this.html = value; this.children = []; this.value = ''; }
   get innerHTML() { return this.html || ''; }
   append(value) { this.children.push(value); }
@@ -31,7 +32,7 @@ function setup(apiGet, apiPost = async () => ({}), options = {}) {
   };
   const window = { AstrBotPluginView: { ready: () => new Promise(() => {}), apiGet, apiPost }, localStorage: { getItem: () => null, setItem() {} } };
   if (options.withLocalStorage === false) delete window.localStorage;
-  const document = { activeElement: null, querySelector: getElement, createElement: () => new Element(), querySelectorAll: () => [], documentElement: { dataset: {} } };
+  const document = { activeElement: null, body: { dataset: {} }, querySelector: getElement, createElement: () => new Element(), querySelectorAll: () => [], documentElement: { dataset: {} } };
   const sandbox = vm.createContext({
     window,
     document,
@@ -46,6 +47,18 @@ test('refreshing target list preserves the selected group', async () => {
   app.element('#target').value = 'group:A';
   await app.run('loadTargets()');
   assert.equal(app.element('#target').value, 'group:A');
+});
+
+test('view switching exposes the active page without rebuilding its controls', () => {
+  const app = setup(async () => ({}));
+  app.run('showView("messages")');
+  assert.equal(app.document.body.dataset.view, 'messages');
+  assert.equal(app.element('#messages-view').hidden, false);
+  assert.equal(app.element('#catalog-view').hidden, true);
+  app.run('showView("settings")');
+  assert.equal(app.document.body.dataset.view, 'settings');
+  assert.equal(app.element('#settings-view').hidden, false);
+  assert.equal(app.element('#messages-view').hidden, true);
 });
 
 test('a slower group A response cannot overwrite group B subscriptions', async () => {
@@ -73,6 +86,18 @@ test('saving cannot copy the loaded group subscriptions into a different target'
   app.element('#target').value = 'group:B';
   await app.run('saveSubscriptions()');
   assert.equal(posts, 0);
+});
+
+test('subscription save failure keeps the loaded target and selected values', async () => {
+  const app = setup(async endpoint => endpoint === 'subscriptions'
+    ? { subscriptions: [{ anime_key: 'A', enabled: true, lead_minutes: 20, on_time: true }] }
+    : {}, async () => { throw new Error('server rejected'); });
+  app.element('#target').value = 'group:A';
+  await app.run('loadSubscriptions()');
+  await assert.doesNotReject(() => app.run('saveSubscriptions()'));
+  assert.equal(app.run('state.subscriptionsTarget'), 'group:A');
+  assert.equal(app.run('state.subscriptions.get("A").lead_minutes'), 20);
+  assert.match(app.element('#save-status').textContent, /保存失败/);
 });
 
 test('reading subscriptions limits the visible catalog to checked items and can be toggled off', async () => {
@@ -328,6 +353,18 @@ test('blueprint workbench uses a rail layout and teal-blue visual language', () 
   assert.match(styles, /\.app-shell/);
 });
 
+test('production layout has Glass+ library, session, settings, and message regions', () => {
+  assert.match(source, /function setupGlassLayout\(\)/);
+  assert.match(source, /glass-session-side/);
+  assert.match(source, /glass-settings-shell/);
+  assert.match(source, /glass-message-layout/);
+  assert.doesNotMatch(source, /PREVIEW_DATA|previewState|PREVIEW_INITIAL_THEME|PREVIEW_VIEW/);
+  assert.match(styles, /\.glass-library-layout/);
+  assert.match(styles, /\.glass-session-side/);
+  assert.match(styles, /\.glass-settings-shell/);
+  assert.match(styles, /\.glass-message-layout/);
+});
+
 test('blueprint catalog gives content more breathing room', () => {
   assert.match(markup, /id="source"[\s\S]*id="weekday-buttons"/);
   assert.match(styles, /\.catalog\{[^}]*grid-template-columns:repeat\(2,minmax\(360px,1fr\)/);
@@ -466,30 +503,32 @@ test('R18 preference uses a styled yes-or-no select', () => {
   assert.doesNotMatch(markup, /id="exclude-r18"[^>]*type="checkbox"/);
 });
 
-test('catalog places the push target row beside search and keeps filters in the second boxed row', () => {
-  assert.match(markup, /class="catalog-command-row"[\s\S]*class="search"[\s\S]*class="target-row"/);
-  assert.match(markup, /class="catalog-command-row"[\s\S]*<\/section>[\s\S]*class="toolbar"/);
-  assert.doesNotMatch(markup, /class="toolbar"[\s\S]*class="search"/);
+test('catalog starts with the real search, filters, and session controls', () => {
+  assert.match(markup, /class="catalog-command-row"/);
+  assert.match(markup, /class="search"/);
+  assert.match(markup, /class="target-row"/);
+  assert.match(source, /glass-library-layout/);
+  assert.match(source, /renderSessionInspector/);
 });
 
-test('catalog actions use a fixed bottom dock with compact inline status', () => {
+test('catalog actions use an in-flow session panel with compact status', () => {
   assert.match(markup, /id="save-status"/);
-  assert.match(markup, /id="save-subs"[^]*?<\/section>\s*<div id="save-status"/);
   assert.doesNotMatch(markup, /dismiss-status/);
-  assert.match(styles, /\.catalog-command-row\{[^}]*position:fixed/);
+  assert.doesNotMatch(styles, /\.catalog-command-row\{[^}]*position:fixed/);
   assert.match(styles, /\.status-inline\{/);
   assert.doesNotMatch(styles, /\.status-notice\{/);
 });
 
-test('catalog fetch status follows the target controls on the same desktop row', () => {
-  assert.match(styles, /\.target-row\{[^}]*grid-template-columns:auto minmax\(220px,1fr\) auto auto auto/);
-  assert.match(styles, /\.status-inline\{[^}]*grid-column:3;grid-row:1/);
+test('catalog fetch status uses the dedicated Glass+ status host', () => {
+  assert.match(source, /glassMake\("div", "r5-status-host glass-status-host"\)/);
+  assert.match(styles, /\.r5-status-host:has\(#save-status\[hidden\]\)\{display:none\}/);
   assert.match(markup, /<div id="save-status"/);
 });
 
-test('bottom status message occupies the right column without shrinking the selector', () => {
-  assert.match(styles, /\.status-inline\{[^}]*justify-self:end;width:100%;max-width:min\(440px,100%\)/);
-  assert.match(source, /new ResizeObserver\(update\)\.observe\(dock\)/);
+test('Glass+ status message stays readable without changing session controls', () => {
+  assert.match(styles, /\.status-inline\{[^}]*width:100%;max-width:min\(440px,100%\)/);
+  assert.match(styles, /\.glass-session-side\{/);
+  assert.doesNotMatch(source, /observeCatalogDock|catalog-dock-height/);
 });
 
 test('calendar month navigation restores focus after rerendering month buttons', () => {

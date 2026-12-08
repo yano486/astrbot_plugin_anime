@@ -56,7 +56,7 @@ class PushTableTests(unittest.TestCase):
             path = render_weekly_image("本周订阅番组", rows, Path(directory) / "week.png")
             with Image.open(path) as image:
                 self.assertEqual(image.format, "PNG")
-                self.assertEqual(image.width, 720)
+                self.assertEqual(image.width, 1100)
 
     def test_combined_table_is_a_single_png(self) -> None:
         rows = airings_between([self.item], datetime(2026, 10, 6, 0, 0, tzinfo=ZoneInfo("Asia/Shanghai")), datetime(2026, 10, 7, 0, 0, tzinfo=ZoneInfo("Asia/Shanghai")))
@@ -64,7 +64,7 @@ class PushTableTests(unittest.TestCase):
             path = render_airings_image("今日动画", rows, Path(directory) / "today.png")
             with Image.open(path) as image:
                 self.assertEqual(image.format, "PNG")
-                self.assertEqual(image.width, 720)
+                self.assertEqual(image.width, 1100)
                 self.assertGreater(image.height, 200)
 
     def test_notification_card_renders_for_reminder_and_update_modes(self) -> None:
@@ -121,7 +121,7 @@ class PushTableTests(unittest.TestCase):
                                     self.assertLessEqual(image.width, 1200)
                                     self.assertGreater(image.width, 500)
                                 else:
-                                    self.assertEqual(image.width, 720)
+                                    self.assertEqual(image.width, 1100)
                                 self.assertIn((217, 78, 34), [rgb for _, rgb in image.getcolors(image.width * image.height)])
 
     def test_invalid_layout_does_not_silently_render_another_style(self) -> None:
@@ -158,14 +158,15 @@ class PushTableTests(unittest.TestCase):
         row = Airing(self.item, self.item.schedules[0], datetime(2026, 11, 11, 23, 30, tzinfo=ZoneInfo("Asia/Shanghai")))
         with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
             render_airings_image("今日番组", [row], Path(directory) / "midnight.png")
-            self.assertIn("日本 次日 00:30", drawn)
+            self.assertIn("日本时间 · 次日", drawn)
+            self.assertIn("00:30", drawn)
             drawn.clear()
             movie = AnimeItem(key="ova", title="OVA", item_type="ova", release_date="2027-01-15")
             render_notification_card(movie, "reminder", Path(directory) / "ova.png")
             self.assertIn("2027-01-15", drawn)
             self.assertFalse(any("00:00" in value for value in drawn))
 
-    def test_swimlane_wraps_after_five_cards_and_keeps_every_title(self):
+    def test_swimlane_keeps_every_title_in_the_fixed_single_column_layout(self):
         from dataclasses import replace
         from astrbot_plugin_anime.rendering.push_tables import Airing, render_weekly_image
 
@@ -181,16 +182,17 @@ class PushTableTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
             path = render_weekly_image("本周订阅番组", rows, Path(directory) / "wrap.png")
             with Image.open(path) as image:
-                self.assertEqual(image.width, 2400)
+                self.assertEqual(image.width, 1100)
         titles = [(xy, text) for xy, text in drawn if text.startswith("订阅作品")]
         self.assertEqual({text for _, text in titles}, {f"订阅作品{index}" for index in range(11)})
         counts = {}
         for (x, y), _ in titles:
-            self.assertLess(x, 2400)
+            self.assertLess(x, 1100)
             counts[y] = counts.get(y, 0) + 1
-        self.assertEqual(sorted(counts.values()), [1, 5, 5])
+        self.assertEqual(len(titles), 11)
+        self.assertEqual(sum(counts.values()), 11)
 
-    def test_table_width_follows_busiest_day_and_stops_growing_at_five_columns(self):
+    def test_table_width_stays_fixed_for_the_glass_columns(self):
         from dataclasses import replace
         from datetime import timedelta
         from astrbot_plugin_anime.rendering.push_tables import Airing, render_weekly_image
@@ -207,12 +209,7 @@ class PushTableTests(unittest.TestCase):
                 path = render_weekly_image("本周订阅番组", rows, Path(directory) / f"{name}.png")
                 with Image.open(path) as image:
                     widths[name] = image.width
-            self.assertLess(widths["one"], 1000)
-            self.assertEqual(widths["empty"], widths["one"])
-            self.assertEqual(widths["spread"], widths["one"])
-            self.assertTrue(all(widths[left] < widths[right] for left, right in zip(("one", "two", "three", "four"), ("two", "three", "four", "five"))))
-            self.assertEqual(widths["five"], widths["wrapped"])
-            self.assertLessEqual(widths["five"], 2400)
+            self.assertEqual(set(widths.values()), {1100})
 
     def test_narrow_table_keeps_wrapped_header_and_long_titles_inside_the_image(self):
         from dataclasses import replace
@@ -222,8 +219,8 @@ class PushTableTests(unittest.TestCase):
         title = "本周订阅番组与跨月动画开播提醒"
         item = replace(self.item, title_cn="被逐出队伍的我踏上旅途后在遥远小镇找到了想守护的日常与伙伴" * 3)
         rows = [Airing(item, item.schedules[0], datetime(2026, 11, 9, 22, tzinfo=ZoneInfo("Asia/Shanghai")))]
-        drawn, bands = [], []
-        real_text, real_panel = CardCanvas.text, CardCanvas.panel
+        drawn = []
+        real_text = CardCanvas.text
 
         def text(canvas, x, y, value, *args, **kwargs):
             end = real_text(canvas, x, y, value, *args, **kwargs)
@@ -231,21 +228,16 @@ class PushTableTests(unittest.TestCase):
             self.assertLessEqual(end, canvas.image.height)
             return end
 
-        def panel(canvas, box, *args, **kwargs):
-            if box[0] == 36:
-                bands.append(box)
-            self.assertLessEqual(box[2], canvas.width)
-            return real_panel(canvas, box, *args, **kwargs)
-
-        with tempfile.TemporaryDirectory() as directory, patch.object(CardCanvas, "text", text), patch.object(CardCanvas, "panel", panel):
+        with tempfile.TemporaryDirectory() as directory, patch.object(CardCanvas, "text", text):
             path = render_weekly_image(title, rows, Path(directory) / "narrow.png")
             with Image.open(path) as image:
-                self.assertLess(image.width, 1000)
-        self.assertEqual(len(bands), 7)
+                self.assertEqual(image.width, 1100)
+        self.assertEqual(sum(value.startswith("周") for value, _, _ in drawn), 7)
         title_bounds = next((top, end) for value, top, end in drawn if value == title)
         caption_bounds = next((top, end) for value, top, end in drawn if value.startswith("2026.11.09"))
         self.assertLess(title_bounds[1], caption_bounds[0])
-        self.assertLess(caption_bounds[1], bands[0][1])
+        row_title_bounds = next((top, end) for value, top, end in drawn if value == item.title_cn)
+        self.assertLess(caption_bounds[1], row_title_bounds[0])
         self.assertEqual(sum(value == item.title_cn for value, _, _ in drawn), 1)
 
     def test_generated_table_cleanup_removes_only_expired_plugin_pngs(self) -> None:

@@ -26,6 +26,28 @@ class Schedule:
 
 
 @dataclass
+class Episode:
+    """A real episode entry from a catalogue, separate from airing time."""
+
+    number: int
+    airdate: str = ""
+    status: str = ""
+    name: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, value: dict[str, Any]) -> "Episode":
+        return cls(
+            number=int(value.get("number", 0)),
+            airdate=str(value.get("airdate", "")),
+            status=str(value.get("status", "")),
+            name=str(value.get("name", "")),
+        )
+
+
+@dataclass
 class SourceRecord:
     source: str
     title: str
@@ -46,6 +68,7 @@ class SourceRecord:
     studio: str = ""
     episode_count: int | None = None
     release_date: str = ""
+    episodes: list[Episode] = field(default_factory=list)
 
 
 @dataclass
@@ -70,6 +93,7 @@ class AnimeItem:
     studios: list[str] = field(default_factory=list)
     episode_count: int | None = None
     release_date: str = ""
+    episodes: list[Episode] = field(default_factory=list)
     data_status: str = "partial"
     schedule_note: str = ""
     updated_at: str = ""
@@ -77,12 +101,14 @@ class AnimeItem:
     def to_dict(self) -> dict[str, Any]:
         value = asdict(self)
         value["schedules"] = [item.to_dict() for item in self.schedules]
+        value["episodes"] = [item.to_dict() for item in self.episodes]
         return value
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "AnimeItem":
         value = dict(value)
         value["schedules"] = [Schedule.from_dict(item) for item in value.get("schedules", [])]
+        value["episodes"] = [Episode.from_dict(item) for item in value.get("episodes", [])]
         return cls(**value)
 
 

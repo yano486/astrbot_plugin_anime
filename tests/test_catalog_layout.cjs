@@ -70,10 +70,16 @@ async function main() {
     for (const embedded of [false, true]) {
       const page = await browser.newPage({ viewport: { width: 1332, height: 900 } });
       page.on('pageerror', error => errors.push(error.message));
+      page.on('requestfailed', request => errors.push(`request failed: ${request.url()} · ${request.failure()?.errorText || 'unknown'}`));
       await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ body: '' }));
       await page.goto(`http://127.0.0.1:${server.address().port}/${embedded ? 'embedded' : ''}`);
       const frame = embedded ? page.frames().find(frame => frame.parentFrame()) : page.mainFrame();
-      await frame.waitForFunction(() => document.querySelectorAll('.anime-card').length === 132);
+      try {
+        await frame.waitForFunction(() => document.querySelectorAll('.anime-card').length === 132);
+      } catch (error) {
+        console.error(JSON.stringify({ stage: 'initial catalog', errors, body: await frame.locator('body').innerText(), requests }, null, 2));
+        throw error;
+      }
       for (const theme of ['dark', 'light']) {
         await frame.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
         for (const width of [1889, 1440, 1332, 1250, 1100, 960, 834, 821, 820, 768, 651, 650, 540, 390, 360]) {
@@ -91,17 +97,33 @@ async function main() {
               const overflow = document.documentElement.scrollWidth > innerWidth;
               const overflowing = overflow ? [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0, 8).map(el => ({ tag:el.tagName, class:el.className, right:el.getBoundingClientRect().right })) : [];
               const text = document.querySelector('.status-inline-text');
-              return { viewport: innerWidth, overflow, overflowing, trigger:rect('#target + .select-trigger'), dock:rect('.catalog-command-row'), status:rect('#save-status'), read:rect('#load-subs'), save:rect('#save-subs'), hint:rect('.target-hint'), search:rect('.search'), noticeLines:text.scrollHeight / parseFloat(getComputedStyle(text).lineHeight) };
+              return {
+                viewport: innerWidth,
+                overflow,
+                overflowing,
+                library: rect('.glass-library-layout'),
+                browser: rect('.glass-library-browser'),
+                session: rect('.glass-session-side'),
+                targetPanel: rect('.catalog-command-row'),
+                trigger:rect('#target + .select-trigger'),
+                status:rect('#save-status'),
+                read:rect('#load-subs'),
+                save:rect('#save-subs'),
+                hint:rect('.target-hint'),
+                search:rect('.search'),
+                noticeLines:text.scrollHeight / parseFloat(getComputedStyle(text).lineHeight)
+              };
             });
             const label = `${embedded ? 'embedded' : 'remote'} ${theme} ${width} ${status ? 'status' : 'clear'}`;
             measurements.push({ label, ...metrics });
-            if (metrics.trigger.width < 200 || metrics.trigger.height > 55 || metrics.overflow || metrics.dock.height > 330 || Math.abs(metrics.dock.bottom - 900) > 1) failures.push({ label, ...metrics });
-            if (status && (metrics.status.width > 441 || metrics.status.width >= metrics.dock.width * 0.9)) failures.push({ label: `${label}: notice must stay compact`, ...metrics });
-            if (status && width > 740 && (metrics.status.x < metrics.save.right || Math.abs(metrics.status.y + metrics.status.height / 2 - metrics.save.y - metrics.save.height / 2) > 1)) failures.push({ label: `${label}: notice must follow save on the same row`, ...metrics });
-            if (status && width <= 740 && Math.abs(metrics.status.right - metrics.save.right) > 1) failures.push({ label: `${label}: narrow notice must align to the right`, ...metrics });
+            const minTriggerWidth = width > 760 ? Math.min(200, metrics.targetPanel.width - 38) : 160;
+            if (metrics.trigger.width < minTriggerWidth || metrics.trigger.height > 55 || metrics.overflow || metrics.targetPanel.height > 330) failures.push({ label, ...metrics });
+            if (status && (metrics.status.width > 441 || metrics.status.width > metrics.browser.width + 1)) failures.push({ label: `${label}: notice must stay compact`, ...metrics });
+            if (status && (Math.abs(metrics.status.x - metrics.browser.x) > 1 || metrics.status.bottom > metrics.library.y + 1)) failures.push({ label: `${label}: notice must stay in the Glass+ status host`, ...metrics });
             if (status && metrics.noticeLines > 1.1) failures.push({ label: `${label}: notice text must stay on one line`, ...metrics });
-            if (width > 1080 && Math.abs(metrics.hint.y + metrics.hint.height / 2 - metrics.search.y - metrics.search.height / 2) > 1) failures.push({ label: `${label}: binding hint must share the desktop row`, ...metrics });
-            if (output && width === 1332 && status.startsWith('设置') && theme === 'dark' && !embedded) await frame.locator('.catalog-command-row').screenshot({ path: path.join(output, 'dock.png') });
+            if (width > 760 && metrics.session.x <= metrics.browser.right - 1) failures.push({ label: `${label}: session panel must remain beside the library`, ...metrics });
+            if (width <= 760 && metrics.session.y >= metrics.browser.y) failures.push({ label: `${label}: session panel must precede the library on phones`, ...metrics });
+            if (output && width === 1332 && status.startsWith('设置') && theme === 'dark' && !embedded) await frame.locator('.catalog-command-row').screenshot({ path: path.join(output, 'session-panel.png') });
           }
         }
       }
@@ -111,7 +133,7 @@ async function main() {
       assert.equal(await frame.locator('.webui-version').textContent(), `v${version}`);
       await frame.getByRole('button', { name: '提醒发送到', exact: true }).click();
       const popup = frame.locator('#target').locator('..').locator('.select-popover');
-      assert.equal(await popup.getAttribute('data-placement'), 'top');
+      assert.ok(['top', 'bottom'].includes(await popup.getAttribute('data-placement')), 'target picker must choose a visible placement');
       await frame.getByRole('option', { name: /已绑定的测试群聊/ }).click();
       assert.equal(await frame.locator('#target').inputValue(), target);
       await frame.locator('#load-subs').click();
@@ -132,14 +154,18 @@ async function main() {
         await page.setViewportSize({ width, height: 900 });
         await frame.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
-        const visible = await frame.evaluate(() => document.querySelector('.anime-card:last-child').getBoundingClientRect().bottom <= document.querySelector('.catalog-command-row').getBoundingClientRect().top);
-        if (!visible) failures.push({ label: `Last card covered by dock at ${width}px`, embedded });
+        const visible = await frame.evaluate(() => document.querySelector('.anime-card:last-child').getBoundingClientRect().bottom <= document.documentElement.scrollHeight);
+        if (!visible) failures.push({ label: `Last card is outside the document flow at ${width}px`, embedded });
       }
       await frame.locator('#show-settings').click();
       assert.equal(await frame.locator('.catalog-command-row').isVisible(), false);
+      assert.equal(await frame.locator('.glass-settings-shell').isVisible(), true);
+      assert.equal(await frame.locator('.glass-settings-tab').count(), 5);
       const settingsWidth = await frame.locator('#settings-view').evaluate(el => el.getBoundingClientRect().width);
       await frame.locator('#show-messages').click();
       assert.equal(await frame.locator('#messages-view').evaluate(el => el.getBoundingClientRect().width), settingsWidth);
+      assert.equal(await frame.locator('.glass-message-layout').isVisible(), true);
+      assert.equal(await frame.locator('.glass-template-item').count(), templates.length);
       for (const theme of ['dark', 'light']) {
         await frame.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
         for (const width of [1440, 1332, 834, 768, 390, 360]) {
@@ -160,6 +186,7 @@ async function main() {
       }
       const firstCard = frame.locator('.message-template-card').first();
       const secondCard = frame.locator('.message-template-card').nth(1);
+      await frame.locator('.glass-template-select').selectOption(templates[0].key);
       await firstCard.evaluate(card => card.open = true);
       await secondCard.evaluate(card => card.open = true);
       await firstCard.locator('textarea').fill('custom text');
@@ -170,7 +197,7 @@ async function main() {
       const editor = firstCard.locator('textarea');
       await editor.fill('first second');
       await editor.evaluate(el => { el.focus(); el.setSelectionRange(6, 6); el.dispatchEvent(new Event('select')); });
-      await firstCard.locator('.variable-chip').click();
+      await frame.locator('.glass-variables .variable-chip').click();
       assert.equal(await editor.inputValue(), 'first {title}second');
       await frame.locator('#save-message-templates').click();
       await frame.waitForFunction(() => document.querySelector('#save-status').textContent.includes('消息文本已保存'));
@@ -186,7 +213,19 @@ async function main() {
         await frame.locator('#' + view).click();
         for (const width of [834, 390, 360]) {
           await page.setViewportSize({ width, height: 900 });
-          assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${view} overflows at ${width}`);
+          const overflowDetails = await frame.evaluate(() => [...document.querySelectorAll('body *')]
+            .map(el => {
+              const r = el.getBoundingClientRect();
+              const parents = [];
+              for (let node = el.parentElement, i = 0; node && i < 4; node = node.parentElement, i += 1) {
+                const pr = node.getBoundingClientRect();
+                parents.push({ tag: node.tagName, id: node.id, className: typeof node.className === 'string' ? node.className : '', left: pr.left, right: pr.right, width: pr.width, display: getComputedStyle(node).display, overflow: getComputedStyle(node).overflow });
+              }
+              return { tag: el.tagName, id: el.id, className: typeof el.className === 'string' ? el.className : '', right: r.right, left: r.left, width: r.width, parents };
+            })
+            .filter(item => item.right > innerWidth + 1 || item.left < -1)
+            .slice(0, 12));
+          assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${view} overflows at ${width}: ${JSON.stringify(overflowDetails)}`);
         }
       }
       await page.setViewportSize({ width: 1332, height: 900 });
@@ -205,7 +244,7 @@ async function main() {
     if (output) fs.writeFileSync(path.join(output, 'layout-audit.json'), JSON.stringify({ failures, measurements, templateMeasurements, errors }, null, 2));
     assert.equal(failures.length, 0, `Layout failures: ${JSON.stringify(failures.slice(0, 3))}`);
     for (const asset of ['style.css', 'bridge.js', 'controls.js', 'app.js']) assert.ok(requests.some(request => request.name === asset && request.version === version), `${asset} must load the current release version`);
-    console.log(`Passed ${measurements.length} dock layouts, ${templateMeasurements.length} message-editor layouts, reset/insert/save and catalog interaction checks.`);
+    console.log(`Passed ${measurements.length} Glass+ layouts, ${templateMeasurements.length} message-editor layouts, reset/insert/save and catalog interaction checks.`);
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

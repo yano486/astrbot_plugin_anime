@@ -70,6 +70,8 @@ class RefreshService:
                     old.data_status = "partial" if old.data_status != "conflict" else old.data_status
                     retained.append(old)
                     continue
+                if not current.episodes and old.episodes:
+                    current.episodes = list(old.episodes)
                 for schedule in old.schedules:
                     if schedule.source in failed_sources and not any(
                         existing.source == schedule.source

@@ -10,7 +10,7 @@ from ..core.diagnostics import get_plugin_logger
 
 logger = get_plugin_logger()
 PALETTES = {
-    "dark": {"bg": "#101b21", "panel": "#192a32", "soft": "#1d323b", "ink": "#e5f0f1", "muted": "#a7bec4", "line": "#36515a", "accent": "#67b5c4"},
+    "dark": {"bg": "#101b21", "panel": "#223746", "soft": "#29404f", "ink": "#eef5fa", "muted": "#afc3d0", "line": "#46606e", "accent": "#a1dee8"},
     "light": {"bg": "#e8f0f2", "panel": "#fbfdfd", "soft": "#f2f7f7", "ink": "#18343d", "muted": "#526e76", "line": "#b7ced2", "accent": "#2f7182"},
 }
 
@@ -51,6 +51,15 @@ def text_height(text: str, width: int, size: int, bold: bool = False) -> int:
     return len(lines(text, width, size, bold)) * (size + 9)
 
 
+def episode_label(item, on_date=None) -> str:
+    """Resolve an episode label through the core's public two-argument contract."""
+    try:
+        from ..core.episodes import episode_label as resolve_episode_label
+    except ModuleNotFoundError:
+        return ""
+    return str(resolve_episode_label(item, on_date) or "")
+
+
 def header_layout(title: str, caption: str, width: int) -> tuple[int, int]:
     caption_y = max(126, 66 + text_height(title, width - 240, 36, True) + 15)
     divider_y = max(178, caption_y + text_height(caption, width - 240, 18) + 25)
@@ -77,6 +86,18 @@ class CardCanvas:
 
     def panel(self, box, fill="panel", radius=10):
         self.draw.rounded_rectangle(box, radius=radius, fill=self.colors[fill], outline=self.colors["line"], width=1)
+
+    def badge(self, x: int, y: int, text: str, size: int = 22) -> int:
+        width = int(font(size, True).getlength(text)) + 28
+        self.draw.rounded_rectangle(
+            (x - 12, y - 8, x + width, y + size + 18),
+            radius=(size + 26) // 2,
+            fill=self.colors["accent"],
+            outline=self.colors["ink"],
+            width=1,
+        )
+        self.draw.text((x, y), text, font=font(size, True), fill=self.colors["bg"])
+        return width
 
     def cover(self, path: Path | None, box):
         x, y, width, height = box

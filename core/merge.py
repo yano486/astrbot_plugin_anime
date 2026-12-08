@@ -164,6 +164,7 @@ def merge_records(records: list[SourceRecord], schedule_source: str = "earliest"
         studios = set()
         episode_counts = set()
         release_dates = set()
+        episodes_by_number = {}
         for record in group:
             schedules.extend(record.schedules)
             aliases.update(record.aliases)
@@ -179,6 +180,9 @@ def merge_records(records: list[SourceRecord], schedule_source: str = "earliest"
                 episode_counts.add(record.episode_count)
             if record.release_date:
                 release_dates.add(record.release_date)
+            for episode in record.episodes:
+                if episode.number > 0:
+                    episodes_by_number.setdefault((episode.number, episode.airdate[:10]), episode)
             if record.source_url:
                 source_urls[record.source] = record.source_url
         unique_schedules, schedule_note = unify_schedules(schedules, schedule_source)
@@ -205,6 +209,7 @@ def merge_records(records: list[SourceRecord], schedule_source: str = "earliest"
                 studios=sorted(studios),
                 episode_count=next(iter(episode_counts)) if len(episode_counts) == 1 else None,
                 release_date=next(iter(release_dates)) if len(release_dates) == 1 else "",
+                episodes=sorted(episodes_by_number.values(), key=lambda episode: episode.number),
                 data_status=_status(unique_schedules),
                 schedule_note=schedule_note,
                 updated_at=utc_now_iso(),

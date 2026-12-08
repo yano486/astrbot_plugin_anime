@@ -25,8 +25,8 @@ def item_tags(item):
     return " · ".join([types.get(item.item_type, "动画"), *item.genres[:3]])
 
 
-def _episode_text(item):
-    return episode_label(item)
+def _episode_text(item, schedule=None, occurrence=None):
+    return episode_label(item, schedule=schedule, airing_at=occurrence)
 
 
 def render_table(title, rows, output, timezone="Asia/Shanghai", *, card_style="info", card_theme="dark", covers=None, weekly=False):
@@ -84,14 +84,14 @@ def _draw_time_band(canvas, x, top, width, rows, *, height):
         cursor += 73
 
 
-def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="info", card_theme="dark", covers=None, occurrence=None, reminder_label=None):
+def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="info", card_theme="dark", covers=None, occurrence=None, schedule=None, reminder_label=None):
     validate_style(card_style)
     if mode not in {"reminder", "update"}:
         raise ValueError("mode must be reminder or update")
     covers = covers or {}
     label = reminder_label or ("动画开播提醒" if mode == "reminder" else "动画更新卡片")
     zone = ZoneInfo(timezone)
-    episode = _episode_text(item)
+    episode = _episode_text(item, schedule, occurrence)
     time_rows = _time_rows(item, occurrence, zone)
     base_width, cover_width, cover_height, text_x = {
         "info": (760, 276, 390, 380),

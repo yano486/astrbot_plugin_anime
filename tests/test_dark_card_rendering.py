@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from PIL import ImageDraw
 
-from astrbot_plugin_anime.core.models import AnimeItem, Schedule
+from astrbot_plugin_anime.core.models import AnimeItem, Episode, Schedule
 from astrbot_plugin_anime.rendering.card_layouts import render_notice
 from astrbot_plugin_anime.rendering.push_tables import Airing, render_airings_image, render_weekly_image
 
@@ -31,8 +31,8 @@ class DarkCardRenderingTests(unittest.TestCase):
         calls = []
         module = types.ModuleType("astrbot_plugin_anime.core.episodes")
 
-        def episode_label(item, on_date=None):
-            calls.append((item.key, on_date))
+        def episode_label(item, on_date=None, *, schedule=None, airing_at=None):
+            calls.append((item.key, on_date, schedule, airing_at))
             if item.item_type in {"movie", "ova"}:
                 return ""
             return "第 3 集"
@@ -55,10 +55,11 @@ class DarkCardRenderingTests(unittest.TestCase):
                 "reminder",
                 Path(directory) / "notice.png",
                 occurrence=datetime(2026, 11, 11, 23, 30, tzinfo=ZoneInfo("Asia/Shanghai")),
+                schedule=self.item.schedules[0],
                 reminder_label="还有 15 分钟开播",
             )
 
-        self.assertEqual(calls, [("dark:1", None)])
+        self.assertEqual(calls, [("dark:1", None, self.item.schedules[0], datetime(2026, 11, 11, 23, 30, tzinfo=ZoneInfo("Asia/Shanghai")))])
         self.assertIn("第 3 集", [text for _, text in drawn])
         self.assertIn("北京时间", [text for _, text in drawn])
         self.assertIn("日本时间 · 次日", [text for _, text in drawn])
@@ -86,8 +87,8 @@ class DarkCardRenderingTests(unittest.TestCase):
         self.assertEqual(
             calls,
             [
-                ("dark:1", first_at.date()),
-                ("dark:1", second_at.date()),
+                ("dark:1", first_at.date(), self.item.schedules[0], first_at),
+                ("dark:1", second_at.date(), self.item.schedules[0], second_at),
             ],
         )
         values = [text for _, text in drawn]
@@ -114,7 +115,7 @@ class DarkCardRenderingTests(unittest.TestCase):
 
         self.assertEqual(
             calls,
-            [("movie:1", datetime(2026, 11, 13).date())]
+            [("movie:1", datetime(2026, 11, 13).date(), None, row.at)]
         )
         self.assertEqual(sum(value.startswith("周") for value in drawn), 7)
         self.assertIn("仅按日期提醒", drawn)
@@ -175,6 +176,42 @@ class DarkCardRenderingTests(unittest.TestCase):
         self.assertLess(label_y["上映日期"], value_y["2026-11-13"])
         self.assertLess(value_y["2026-11-13"], label_y["提醒方式"])
         self.assertGreaterEqual(label_y["提醒方式"], value_y["2026-11-13"] + 39)
+
+    def test_notice_maps_schedule_occurrence_to_catalog_episode(self):
+        schedule = Schedule(
+            weekday=2,
+            hour=21,
+            minute=25,
+            raw_time="21:25",
+            source="fixture",
+            start_date="2026-10-06",
+            timezone="Asia/Tokyo",
+        )
+        item = AnimeItem(
+            key="episode:1",
+            title="Episode Anime",
+            title_cn="有真实集数的番组",
+            item_type="tv",
+            schedules=[schedule],
+            episodes=[Episode(1), Episode(2), Episode(3)],
+        )
+        drawn = []
+        real_text = ImageDraw.ImageDraw.text
+
+        def draw_text(draw, xy, text, *args, **kwargs):
+            drawn.append(str(text))
+            return real_text(draw, xy, text, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
+            render_notice(
+                item,
+                "reminder",
+                Path(directory) / "episode.png",
+                occurrence=datetime(2026, 10, 13, 12, 25, tzinfo=ZoneInfo("UTC")),
+                schedule=schedule,
+            )
+
+        self.assertIn("第 2 集", drawn)
 
 
 if __name__ == "__main__":

@@ -60,6 +60,7 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(cards[0][0][:2], ("group:card", item))
         self.assertEqual(cards[0][1]["reminder_label"], "还有 15 分钟开播")
         self.assertEqual(cards[0][1]["occurrence"].hour, 21)
+        self.assertIs(cards[0][1]["schedule"], item.schedules[0])
 
     def test_card_failure_does_not_mark_reminder_as_sent(self):
         item = AnimeItem(key="card", title="Test", schedules=[Schedule(2, 22, 0, "22:00", "fixture")])

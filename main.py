@@ -220,11 +220,12 @@ class AnimePlugin(Star):
             "covers": await cache.prepare(items) if cache is not None else {},
         }
 
-    async def _deliver_card(self, target_id: str, item, mode: str, *, occurrence=None, reminder_label=None) -> bool:
+    async def _deliver_card(self, target_id: str, item, mode: str, *, occurrence=None, schedule=None, reminder_label=None) -> bool:
         from uuid import uuid4
 
         self._cleanup_generated_tables()
         path = self.data_dir / "push_tables" / f"{uuid4().hex}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
         preferences = self.store.get_preferences()
         try:
             await asyncio.to_thread(
@@ -235,6 +236,7 @@ class AnimePlugin(Star):
                 preferences["display_timezone"],
                 **await self._image_options([item]),
                 occurrence=occurrence,
+                schedule=schedule,
                 reminder_label=reminder_label,
             )
             chain = MessageChain().file_image(str(path))
@@ -250,6 +252,7 @@ class AnimePlugin(Star):
 
         self._cleanup_generated_tables()
         path = self.data_dir / "push_tables" / f"{uuid4().hex}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
         title = "每日订阅番组" if kind == "daily" else "本周订阅番组"
         try:
             await asyncio.to_thread(render_subscription_table_image, title, rows, path, display_timezone, kind=kind, **await self._image_options([row.item for row in rows]))
@@ -304,6 +307,7 @@ class AnimePlugin(Star):
 
         self._cleanup_generated_tables()
         path = self.data_dir / "push_tables" / f"{uuid4().hex}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
         try:
             preferences = self.store.get_preferences()
             renderer = render_weekly_image if title == "本周订阅番组" else render_airings_image

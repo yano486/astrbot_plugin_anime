@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from support import install_astrbot_stubs
 
@@ -65,6 +66,52 @@ class RuntimeContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(target["whitelisted"])
             self.assertTrue(target["subscribed"])
             self.assertTrue(replies)
+
+    async def test_card_delivery_passes_schedule_to_renderer(self):
+        from types import SimpleNamespace
+
+        from astrbot_plugin_anime.core.models import AnimeItem, Schedule
+        from astrbot_plugin_anime.main import AnimePlugin
+
+        class Context:
+            async def send_message(self, target, chain):
+                self.target = target
+                self.chain = chain
+                return True
+
+        schedule = Schedule(2, 21, 25, "21:25", "fixture", start_date="2026-10-06")
+        item = AnimeItem("card", "Card", item_type="tv", schedules=[schedule])
+        rendered = []
+        plugin = object.__new__(AnimePlugin)
+        plugin.data_dir = Path(tempfile.mkdtemp())
+        plugin.store = SimpleNamespace(get_preferences=lambda: {"display_timezone": "Asia/Tokyo"})
+        plugin.context = Context()
+        plugin._cleanup_generated_tables = lambda: None
+
+        async def image_options(items):
+            return {}
+
+        plugin._image_options = image_options
+
+        def render(item_arg, mode, output, timezone, **options):
+            rendered.append((item_arg, mode, timezone, options))
+            Path(output).write_bytes(b"image")
+
+        try:
+            with patch("astrbot_plugin_anime.main.render_notification_card", render):
+                await plugin._deliver_card(
+                    "group:card",
+                    item,
+                    "reminder",
+                    occurrence=__import__("datetime").datetime(2026, 10, 13, 12, 25, tzinfo=__import__("datetime").timezone.utc),
+                    schedule=schedule,
+                )
+        finally:
+            import shutil
+
+            shutil.rmtree(plugin.data_dir)
+
+        self.assertIs(rendered[0][3]["schedule"], schedule)
 
     def test_sub_off_keeps_remaining_suffix_from_event(self):
         from astrbot_plugin_anime.main import AnimePlugin

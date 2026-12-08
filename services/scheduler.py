@@ -103,7 +103,14 @@ class ReminderScheduler:
                                 raise RuntimeError("card delivery is not configured")
                             card_item = replace(item, release_date=release_value) if item.item_type in ("movie", "ova") else replace(item, schedules=[schedule])
                             label = "上映日期提醒" if item.item_type in ("movie", "ova") else f"还有 {sub.lead_minutes} 分钟开播" if kind == "lead" else "按排期现在开播"
-                            success = await self.deliver_card(sub.target_id, card_item, "reminder", occurrence=occurrence, reminder_label=label)
+                            success = await self.deliver_card(
+                                sub.target_id,
+                                card_item,
+                                "reminder",
+                                occurrence=occurrence,
+                                schedule=schedule,
+                                reminder_label=label,
+                            )
                         else:
                             message = self._message(
                                 item, schedule, kind, occurrence, movie_date_only,

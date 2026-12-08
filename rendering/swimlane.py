@@ -43,7 +43,7 @@ def _time_parts(row):
 
 
 def _episode(row, airing_date):
-    return episode_label(row.item, airing_date)
+    return episode_label(row.item, airing_date, schedule=row.schedule, airing_at=row.at)
 
 
 def _type_label(item) -> str:

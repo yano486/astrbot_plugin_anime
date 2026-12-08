@@ -51,13 +51,13 @@ def text_height(text: str, width: int, size: int, bold: bool = False) -> int:
     return len(lines(text, width, size, bold)) * (size + 9)
 
 
-def episode_label(item, on_date=None) -> str:
-    """Resolve an episode label through the core's public two-argument contract."""
+def episode_label(item, on_date=None, *, schedule=None, airing_at=None) -> str:
+    """Resolve an episode label from the plugin schedule and its airing instant."""
     try:
         from ..core.episodes import episode_label as resolve_episode_label
     except ModuleNotFoundError:
         return ""
-    return str(resolve_episode_label(item, on_date) or "")
+    return str(resolve_episode_label(item, on_date, schedule=schedule, airing_at=airing_at) or "")
 
 
 def header_layout(title: str, caption: str, width: int) -> tuple[int, int]:

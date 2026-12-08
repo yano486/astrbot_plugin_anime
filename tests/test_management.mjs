@@ -570,6 +570,20 @@ test('catalog navigation and headings use subscription wording and settings owns
   assert.doesNotMatch(markup, /class="section-index"/);
 });
 
+test('mobile horizontal navigation keeps scrolling without visible scrollbars', () => {
+  assert.match(styles, /\.view-tabs,\s*\.r5-settings-nav\{[^}]*scrollbar-width:none/);
+  assert.match(styles, /\.view-tabs::-webkit-scrollbar,\s*\.r5-settings-nav::-webkit-scrollbar\{[^}]*display:none/);
+});
+
+test('reminder controls wrap inside narrow catalog cards', () => {
+  assert.match(styles, /\.reminder-controls\{[^}]*flex-wrap:wrap/);
+  assert.match(styles, /\.reminder-controls>label:last-child\{[^}]*white-space:nowrap/);
+});
+
+test('mobile message save button stays on one line without shrinking', () => {
+  assert.match(styles, /#messages-view \.settings-heading > \.button\{[^}]*flex:none;[^}]*white-space:nowrap/);
+});
+
 test('management UI loads custom controls and does not use native date inputs', () => {
   assert.match(markup, /src="\.\/controls\.js\?v=[\d.]+"/);
   assert.match(controls, /role", "listbox"|role="listbox"/);

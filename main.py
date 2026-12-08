@@ -29,10 +29,10 @@ from .core.time_utils import BJ, JST
 plugin_logger = get_plugin_logger()
 
 
-PLUGIN_VERSION = "0.3.24"
+PLUGIN_VERSION = "0.3.25"
 
 
-@register("astrbot_plugin_anime", "486", "日本动画季度订阅和排期提醒", PLUGIN_VERSION)
+@register("astrbot_plugin_anime", "486", "日本动画季度订阅、双时区排期与逐集提醒", PLUGIN_VERSION)
 class AnimePlugin(Star):
     def __init__(self, context: Context, config=None):
         super().__init__(context)

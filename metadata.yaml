@@ -1,7 +1,7 @@
 name: astrbot_plugin_anime
 display_name: 动画季度订阅
-desc: 按季度查看日本动画，在管理页选择订阅，并按排期发送文字或卡片提醒；支持今日、本周番组和自定义回复。
-version: 0.3.24
+desc: 按季度订阅日本动画，通过新版管理页筛选作品和编辑消息；查看今日、本周排期，并接收含双时区与可靠集数信息的暗色卡片提醒。
+version: 0.3.25
 author: !!str 486
 repo: https://github.com/yano486/astrbot_plugin_anime
 category: entertainment

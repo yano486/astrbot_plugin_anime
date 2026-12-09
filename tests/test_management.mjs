@@ -318,8 +318,8 @@ test('preview selection refreshes the next quarter before reading its catalog', 
 });
 
 test('filters use explicit persistent labels separate from selected values', () => {
-  assert.match(markup, /id="region-label" class="filter-label">地区/);
-  assert.match(markup, /id="period-label" class="filter-label">上映年份/);
+  assert.match(markup, /class="filter-label" id="region-label">地区/);
+  assert.match(markup, /class="filter-label" id="period-label">上映年份/);
 });
 
 test('settings page exposes whitelist, test-push, and remote WebUI status', () => {
@@ -344,9 +344,9 @@ test('settings page exposes whitelist, test-push, and remote WebUI status', () =
 
 test('production layout has Glass+ library, session, settings, and message regions', () => {
   assert.match(source, /function setupGlassLayout\(\)/);
-  assert.match(source, /glass-session-side/);
-  assert.match(source, /glass-settings-shell/);
-  assert.match(source, /glass-message-layout/);
+  assert.match(markup, /class="glass-session-side r5-session-side"/);
+  assert.match(markup, /class="glass-settings-shell r5-settings-shell"/);
+  assert.match(markup, /class="glass-message-layout r5-message-layout"/);
   assert.doesNotMatch(source, /PREVIEW_DATA|previewState|PREVIEW_INITIAL_THEME|PREVIEW_VIEW/);
   assert.match(styles, /\.r5-library-layout/);
   assert.match(styles, /\.r5-session-side/);
@@ -449,7 +449,7 @@ test('catalog starts with the real search, filters, and session controls', () =>
   assert.match(markup, /class="catalog-command-row"/);
   assert.match(markup, /class="search"/);
   assert.match(markup, /class="target-row"/);
-  assert.match(source, /glass-library-layout/);
+  assert.match(markup, /class="glass-library-layout r5-library-layout"/);
   assert.match(source, /renderSessionInspector/);
 });
 
@@ -462,9 +462,9 @@ test('catalog actions use an in-flow session panel with compact status', () => {
 });
 
 test('catalog fetch status uses the dedicated Glass+ status host', () => {
-  assert.match(source, /glassMake\("div", "r5-status-host glass-status-host"\)/);
+  assert.match(markup, /class="r5-status-host glass-status-host"/);
   assert.match(styles, /\.r5-status-host:has\(#save-status\[hidden\]\)\{display:none\}/);
-  assert.match(markup, /<div id="save-status"/);
+  assert.match(markup, /class="status-inline"[^>]*id="save-status"/);
 });
 
 test('calendar month navigation restores focus after rerendering month buttons', () => {
@@ -488,7 +488,7 @@ test('catalog fetch action is labelled as getting the schedule', () => {
 test('catalog navigation and headings use subscription wording and settings owns push tests', () => {
   assert.match(markup, /id="show-catalog"[^>]*>[\s\S]*动画订阅</);
   assert.match(markup, /id="show-settings"[^>]*>[\s\S]*设置</);
-  assert.match(markup, /<h2>动画订阅列表<\/h2>/);
+  assert.match(markup, /<h2>作品片库<\/h2>/);
   assert.doesNotMatch(markup, /季度片单|设置与推送测试/);
   assert.doesNotMatch(markup, /class="section-index"/);
 });

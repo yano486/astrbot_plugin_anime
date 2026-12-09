@@ -513,98 +513,34 @@ function setGlassActiveTemplate(key) {
 
 function setupGlassLayout() {
   if (glassLayoutReady) return;
-  const app = $(".app-shell"), workspace = $(".workspace");
   const catalogView = $("#catalog-view"), settingsView = $("#settings-view"), messagesView = $("#messages-view");
-  const brand = $(".app-brand"), tabs = $(".view-tabs"), pageTitle = $(".masthead h1"), mastActions = $(".mast-actions");
-  const footer = $("footer"), saveStatus = $("#save-status"), catalog = $("#catalog");
-  const commands = $(".catalog-command-row"), targetRow = $(".target-row"), loadButton = $("#load-subs"), saveButton = $("#save-subs");
-  const search = $(".search"), toolbar = $(".toolbar"), weekday = $("#weekday-filter"), catalogHead = $(".catalog-head"), statusbar = $(".statusbar");
-  if (!app || !workspace || !catalogView || !settingsView || !messagesView) return;
+  if (!catalogView || !settingsView || !messagesView) return;
   document.documentElement.dataset.direction = "glass-plus";
-  tabs?.querySelectorAll?.(".nav-glyph").forEach(node => { node.hidden = true; });
-  const navigation = glassMake("header", "r5-navigation glass-navigation");
-  navigation.append(brand, tabs, glassMake("span", "r5-nav-note", `AstrBot · ${$(".webui-version").textContent}`));
-  const topbar = glassMake("header", "r5-topbar glass-topbar");
-  const titleBlock = glassMake("div", "r5-page-title glass-page-title"); titleBlock.append(pageTitle); topbar.append(titleBlock, mastActions);
-  const statusHost = glassMake("div", "r5-status-host glass-status-host"); statusHost.append(saveStatus);
-  const content = glassMake("div", "r5-content glass-content"); content.append(catalogView, settingsView, messagesView);
-  workspace.replaceChildren(topbar, statusHost, content, footer); app.replaceChildren(navigation, workspace);
 
-  search.setAttribute("aria-label", "搜索作品");
-  $("#query").setAttribute("aria-label", "搜索作品");
-  search.querySelector("span").innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>';
-  const binding = glassMake("details", "glass-binding r5-binding");
-  binding.append(glassMake("summary", "", "绑定新会话"), targetRow.querySelector(".target-hint"));
-  const commandButtons = glassMake("div", "glass-command-buttons r5-command-buttons"); commandButtons.append(loadButton, saveButton);
-  const selection = glassMake("p", "glass-selection r5-selection"); selection.setAttribute("aria-live", "polite");
-  const targetLabel = targetRow.querySelector("label"); const targetSelect = targetRow.querySelector("select"); targetRow.replaceChildren(targetLabel, targetSelect);
-  commands.replaceChildren(glassMake("h2", "", "当前会话"), targetRow, selection, commandButtons, binding);
-
-  const extraFilters = glassMake("details", "r5-extra-filters");
-  extraFilters.append(glassMake("summary", "", "更多筛选"));
-  const extraGrid = glassMake("div", "r5-extra-grid");
-  ["region", "adaptation-type", "source"].forEach(id => extraGrid.append($("#" + id).closest(".filter-control")));
-  extraFilters.append(extraGrid);
-  toolbar.append(extraFilters);
-  for (const day of weekday.querySelectorAll("button")) {
-    day.textContent = day.dataset.weekday ? "周" + "一二三四五六日"[Number(day.dataset.weekday) - 1] : "全部";
+  // The approved Glass+ structure is now the production HTML skeleton. This
+  // initializer only binds page-local interactions and never moves business
+  // controls after the page has loaded.
+  const settingsPanes = [...$(".r5-settings-body").children];
+  const settingButtons = [...document.querySelectorAll(".r5-settings-tab")];
+  function selectGlassSettings(index) {
+    const safeIndex = Math.max(0, Math.min(index, settingsPanes.length - 1));
+    settingsPanes.forEach((pane, i) => { pane.hidden = i !== safeIndex; });
+    settingButtons.forEach((button, i) => button.setAttribute("aria-current", String(i === safeIndex)));
+    if (glassSettingsUI) glassSettingsUI.active = safeIndex;
   }
-  const filterShell = glassMake("section", "fusion-filters glass-filter-shell");
-  filterShell.setAttribute("aria-label", "筛选作品");
-  const filterLine = glassMake("div", "glass-filter-line r5-filter-line"); filterLine.append(search, toolbar); filterShell.append(filterLine, weekday);
-  const sourceDetails = glassMake("details", "glass-source-details r5-source-details"); sourceDetails.append(glassMake("summary", "", "数据源"), $("#source-status"));
-  catalogHead.querySelector("h2").textContent = "作品片库";
-  catalogHead.querySelector(".legend").hidden = true;
-  statusbar.append(sourceDetails);
-  catalogHead.append(statusbar);
-  const browser = glassMake("div", "r5-browser glass-library-browser"); browser.append(filterShell, catalogHead, catalog);
-  const side = glassMake("aside", "glass-session-side r5-session-side"); const inspector = glassMake("section", "glass-inspector r5-inspector"); side.append(commands, inspector);
-  const library = glassMake("div", "glass-library-layout r5-library-layout"); library.append(browser, side); catalogView.replaceChildren(library);
-  window.addEventListener("resize", () => catalog.querySelectorAll(".date-popover:not([hidden])").forEach(fitGlassCalendar));
+  settingButtons.forEach((button, index) => button.addEventListener("click", () => selectGlassSettings(index)));
+  glassSettingsUI = { active: 0, select: selectGlassSettings };
+  selectGlassSettings(0);
 
-  const preferences = $("#schedule-source")?.closest(".preference-panel");
-  const tablePanel = $(".table-push-panel"), whitelistPanel = $(".whitelist-panel"), testPanel = $(".test-push-panel"), remoteInfo = $(".remote-info");
-  const fields = Object.fromEntries(["schedule-source", "display-timezone", "exclude-r18", "push-mode", "card-style", "card-theme"].map(id => [id, $("#" + id)?.closest(".preference-field")]));
-  const makeSettingsGroup = (title, description, ids) => {
-    const group = glassMake("section", "glass-settings-group r5-preference-group");
-    const intro = glassMake("div", "r5-section-intro");
-    intro.append(glassMake("h2", "", title), glassMake("p", "", description));
-    group.append(intro);
-    const controls = glassMake("div", "preference-controls"); ids.forEach(id => fields[id] && controls.append(fields[id])); group.append(controls); return group;
-  };
-  const scheduleGroup = makeSettingsGroup("排期与时间", "选择排期来源、显示时区和内容范围。", ["schedule-source", "display-timezone", "exclude-r18"]);
-  const styleGroup = makeSettingsGroup("卡片与推送", "图片配色独立于管理页主题。", ["push-mode", "card-style", "card-theme"]);
-  const scheduleHelp = preferences?.querySelector(":scope > small"); if (scheduleHelp) scheduleGroup.append(scheduleHelp);
-  const settingsHeading = glassMake("header", "r5-settings-heading");
-  settingsHeading.append(glassMake("p", "", "排期、推送与定时番组统一保存；会话白名单单独保存。"), $("#save-preferences"));
-  const settingsNav = glassMake("nav", "glass-settings-nav r5-settings-nav"); settingsNav.setAttribute("aria-label", "设置分类");
-  const panes = [scheduleGroup, styleGroup, tablePanel, whitelistPanel, glassMake("section", "r5-test-group")];
-  panes[4].append(testPanel, remoteInfo);
-  const settingButtons = ["排期与时间", "卡片与推送", "定时番组", "会话白名单", "测试与访问"].map((name, index) => glassButton("glass-settings-tab r5-settings-tab", name, () => selectGlassSettings(index)));
-  settingsNav.append(glassMake("span", "glass-settings-caption fusion-nav-caption", "设置分类"), ...settingButtons);
-  const settingsBody = glassMake("div", "glass-settings-body r5-settings-body"); settingsBody.append(...panes);
-  const settingsShell = glassMake("div", "glass-settings-shell r5-settings-shell"); settingsShell.append(settingsNav, settingsBody);
-  settingsView.replaceChildren(settingsHeading, settingsShell);
-  function selectGlassSettings(index) { glassSettingsUI.active = index; panes.forEach((pane, i) => { pane.hidden = i !== index; }); settingButtons.forEach((button, i) => button.setAttribute("aria-current", String(i === index))); }
-  glassSettingsUI = { active: 0, select: selectGlassSettings }; selectGlassSettings(0);
-
-  const messageTemplates = $("#message-templates"), messageHeading = glassMake("header", "r5-message-heading");
-  messageHeading.append($("#messages-view .settings-heading p"), $("#save-message-templates"));
-  const directory = glassMake("nav", "glass-template-directory r5-template-directory"); directory.setAttribute("aria-label", "消息模板目录");
-  const select = glassMake("select", "fusion-template-select"); select.setAttribute("aria-label", "选择消息模板");
-  const toolbarHost = glassMake("div", "glass-message-toolbar r5-message-toolbar"); toolbarHost.append(glassMake("span", "glass-editor-caption fusion-editor-caption", "消息正文"), select);
-  const documentArea = glassMake("div", "glass-document-area r5-document-area"); documentArea.append(toolbarHost, messageTemplates);
-  const variables = glassMake("aside", "glass-variables r5-variables-aside");
-  const messageLayout = glassMake("div", "glass-message-layout r5-message-layout"); messageLayout.append(directory, documentArea, variables);
-  const messageHelp = $("#messages-view .message-template-panel > small");
-  messageHelp.textContent = "选择模板后编辑正文；变量插入光标处。保存消息文本时会保存所有模板。";
-  messagesView.replaceChildren(messageHeading, messageLayout, messageHelp);
-  glassMessageUI = { directory, select, toolbar: toolbarHost, variables };
-  select.addEventListener("change", () => setGlassActiveTemplate(select.value));
+  const directory = $(".r5-template-directory");
+  const select = $(".fusion-template-select");
+  const toolbar = $(".r5-message-toolbar");
+  const variables = $(".r5-variables-aside");
+  glassMessageUI = { directory, select, toolbar, variables };
+  select?.addEventListener("change", () => setGlassActiveTemplate(select.value));
   glassLayoutReady = true;
   updateGlassSelection();
 }
-
 async function saveMovieRelease(item, card) {
   const input = card.querySelector(".release-at");
   try {

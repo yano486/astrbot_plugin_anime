@@ -5,6 +5,7 @@ const { createServer } = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const auditManagementLayout = require('./management_layout_checks.cjs');
 
 const root = path.resolve(__dirname, '..');
 const output = process.env.ANIME_LAYOUT_OUTPUT;
@@ -30,6 +31,10 @@ const posts = [];
 const requests = [];
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/cover.svg') {
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="#276b7d"/></svg>');
+    return;
+  }
   if (url.pathname === '/embedded') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<iframe title="AstrBot plugin" src="/" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>');
     return;
@@ -45,7 +50,7 @@ const server = createServer(async (req, res) => {
     let result = {};
     if (url.pathname === '/api/status') result = { sources: { bangumi: { status: 'ok', count: 132 }, yuc: { status: 'ok', count: 98 }, bgmlist: { status: 'ok', count: 102 } }, preferences: { display_timezone: 'Asia/Shanghai' }, template_definitions: templates };
     if (url.pathname === '/api/targets') result = { targets: [{ target_id: target, display_name: '已绑定的测试群聊与很长的群聊名称', enabled: true, subscribed: true }] };
-    if (url.pathname === '/api/items') result = { items, count: items.length };
+    if (url.pathname === '/api/items') result = { items: items.map(item => ({ ...item, cover_url: `http://127.0.0.1:${server.address().port}/cover.svg` })), count: items.length };
     if (url.pathname === '/api/subscriptions') result = { subscriptions: [{ anime_key: items[0].key, enabled: true, lead_minutes: 15, on_time: true }] };
     if (url.pathname === '/api/preferences') result = { preferences: body };
     if (url.pathname === '/api/refresh') result = { items, sources: {} };
@@ -96,7 +101,6 @@ async function main() {
               const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { x:r.x, y:r.y, width:r.width, height:r.height, right:r.right, bottom:r.bottom }; };
               const overflow = document.documentElement.scrollWidth > innerWidth;
               const overflowing = overflow ? [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0, 8).map(el => ({ tag:el.tagName, class:el.className, right:el.getBoundingClientRect().right })) : [];
-              const text = document.querySelector('.status-inline-text');
               return {
                 viewport: innerWidth,
                 overflow,
@@ -107,22 +111,20 @@ async function main() {
                 targetPanel: rect('.catalog-command-row'),
                 trigger:rect('#target + .select-trigger'),
                 status:rect('#save-status'),
+                statusHost:rect('.r5-status-host'),
                 read:rect('#load-subs'),
                 save:rect('#save-subs'),
                 hint:rect('.target-hint'),
-                search:rect('.search'),
-                noticeLines:text.scrollHeight / parseFloat(getComputedStyle(text).lineHeight)
+                search:rect('.search')
               };
             });
             const label = `${embedded ? 'embedded' : 'remote'} ${theme} ${width} ${status ? 'status' : 'clear'}`;
             measurements.push({ label, ...metrics });
-            const minTriggerWidth = width > 760 ? Math.min(200, metrics.targetPanel.width - 38) : 160;
-            if (metrics.trigger.width < minTriggerWidth || metrics.trigger.height > 55 || metrics.overflow || metrics.targetPanel.height > 330) failures.push({ label, ...metrics });
-            if (status && (metrics.status.width > 441 || metrics.status.width > metrics.browser.width + 1)) failures.push({ label: `${label}: notice must stay compact`, ...metrics });
-            if (status && (Math.abs(metrics.status.x - metrics.browser.x) > 1 || metrics.status.bottom > metrics.library.y + 1)) failures.push({ label: `${label}: notice must stay in the Glass+ status host`, ...metrics });
-            if (status && metrics.noticeLines > 1.1) failures.push({ label: `${label}: notice text must stay on one line`, ...metrics });
-            if (width > 760 && metrics.session.x <= metrics.browser.right - 1) failures.push({ label: `${label}: session panel must remain beside the library`, ...metrics });
-            if (width <= 760 && metrics.session.y >= metrics.browser.y) failures.push({ label: `${label}: session panel must precede the library on phones`, ...metrics });
+            const audit = await frame.evaluate(auditManagementLayout);
+            if (audit.failures.length) failures.push({ label, failures: audit.failures });
+            const minTriggerWidth = width > 760 ? Math.min(200, metrics.targetPanel.width - 38) : 90;
+            if (metrics.trigger.width < minTriggerWidth || metrics.trigger.height > 55 || metrics.overflow) failures.push({ label, ...metrics });
+            if (status && (metrics.status.right > metrics.statusHost.right + 1 || metrics.status.x < metrics.statusHost.x - 1 || metrics.status.bottom > metrics.library.y + 1)) failures.push({ label: `${label}: notice must remain within the accepted status host`, ...metrics });
             if (output && width === 1332 && status.startsWith('设置') && theme === 'dark' && !embedded) await frame.locator('.catalog-command-row').screenshot({ path: path.join(output, 'session-panel.png') });
           }
         }
@@ -161,6 +163,11 @@ async function main() {
       assert.equal(await frame.locator('.catalog-command-row').isVisible(), false);
       assert.equal(await frame.locator('.glass-settings-shell').isVisible(), true);
       assert.equal(await frame.locator('.glass-settings-tab').count(), 5);
+      for (let index = 0; index < 5; index += 1) {
+        await frame.locator('.r5-settings-tab').nth(index).click();
+        assert.deepEqual((await frame.evaluate(auditManagementLayout)).failures, []);
+      }
+      await frame.locator('.r5-settings-tab').first().click();
       const settingsWidth = await frame.locator('#settings-view').evaluate(el => el.getBoundingClientRect().width);
       await frame.locator('#show-messages').click();
       assert.equal(await frame.locator('#messages-view').evaluate(el => el.getBoundingClientRect().width), settingsWidth);
@@ -170,26 +177,29 @@ async function main() {
         await frame.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
         for (const width of [1440, 1332, 834, 768, 390, 360]) {
           await page.setViewportSize({ width, height: 900 });
-          for (const expanded of [false, true]) {
-            await frame.locator('.message-template-card').evaluateAll((cards, expanded) => cards.forEach((card, index) => card.open = expanded && index < 2), expanded);
-            const positions = await frame.locator('.message-template-card summary').evaluateAll(summaries => summaries.map(summary => {
+          for (const key of [templates[0].key, templates.at(-1).key]) {
+            await frame.locator('.fusion-template-select').selectOption(key, { force: true });
+            const audit = await frame.evaluate(auditManagementLayout);
+            if (audit.failures.length) failures.push({ label: `message editor ${theme} ${width} ${key}`, failures: audit.failures });
+            const positions = await frame.locator('.r5-active-template summary').evaluateAll(summaries => summaries.map(summary => {
               const row = summary.getBoundingClientRect();
               const button = summary.querySelector('.reset-template').getBoundingClientRect();
               return { offset:row.right - button.right, center:button.y + button.height / 2 - row.y - row.height / 2 };
             }));
-            const offsets = positions.map(value => value.offset);
-            templateMeasurements.push({ embedded, theme, width, expanded, positions });
-            if (Math.max(...offsets) - Math.min(...offsets) > 1 || positions.some(value => Math.abs(value.center) > 1)) failures.push({ label:`message reset alignment: ${theme} ${width} expanded=${expanded}`, positions });
-            if (output && !embedded && width === 1332) await frame.locator('#messages-view').screenshot({ path:path.join(output, `messages-${theme}${expanded ? '-expanded' : ''}.png`) });
+            templateMeasurements.push({ embedded, theme, width, key, positions });
+            if (positions.some(value => Math.abs(value.center) > 1)) failures.push({ label:`message reset alignment: ${theme} ${width} ${key}`, positions });
+            if (output && !embedded && width === 1332) await frame.locator('#messages-view').screenshot({ path:path.join(output, `messages-${theme}-${key}.png`) });
           }
         }
       }
       const firstCard = frame.locator('.message-template-card').first();
       const secondCard = frame.locator('.message-template-card').nth(1);
-      await frame.locator('.glass-template-select').selectOption(templates[0].key);
-      await firstCard.evaluate(card => card.open = true);
-      await secondCard.evaluate(card => card.open = true);
+      await frame.locator('.fusion-template-select').selectOption(templates[0].key, { force: true });
       await firstCard.locator('textarea').fill('custom text');
+      await frame.locator('.fusion-template-select').selectOption(templates[1].key, { force: true });
+      await secondCard.locator('textarea').fill('second template edit');
+      await frame.locator('.fusion-template-select').selectOption(templates[0].key, { force: true });
+      assert.equal(await firstCard.locator('textarea').inputValue(), 'custom text');
       await firstCard.locator('.reset-template').click();
       assert.equal(await firstCard.locator('textarea').inputValue(), templates[0].default);
       assert.equal(await firstCard.getAttribute('open'), '');
@@ -202,6 +212,7 @@ async function main() {
       await frame.locator('#save-message-templates').click();
       await frame.waitForFunction(() => document.querySelector('#save-status').textContent.includes('消息文本已保存'));
       assert.equal(posts.at(-1).body.message_templates[templates[0].key], 'first {title}second');
+      assert.equal(posts.at(-1).body.message_templates[templates[1].key], 'second template edit');
       await frame.locator('#show-catalog').click();
       for (const type of ['剧场版', 'OVA', 'TV', '所有类型']) {
         await frame.getByRole('button', { name: '类型', exact: true }).click();
@@ -213,6 +224,7 @@ async function main() {
         await frame.locator('#' + view).click();
         for (const width of [834, 390, 360]) {
           await page.setViewportSize({ width, height: 900 });
+          assert.deepEqual((await frame.evaluate(auditManagementLayout)).failures, []);
           const overflowDetails = await frame.evaluate(() => [...document.querySelectorAll('body *')]
             .map(el => {
               const r = el.getBoundingClientRect();

@@ -342,91 +342,16 @@ test('settings page exposes whitelist, test-push, and remote WebUI status', () =
   assert.match(source, /class="button button-quiet remove-whitelist"/);
 });
 
-test('blueprint workbench uses a rail layout and teal-blue visual language', () => {
-  assert.match(markup, /class="app-shell"/);
-  assert.match(markup, /class="app-rail"/);
-  assert.match(markup, /class="workspace"/);
-  assert.match(markup, /class="app-brand"/);
-  assert.match(styles, /--blueprint-bg/);
-  assert.match(styles, /--blueprint-accent/);
-  assert.match(styles, /\.app-rail/);
-  assert.match(styles, /\.app-shell/);
-});
-
 test('production layout has Glass+ library, session, settings, and message regions', () => {
   assert.match(source, /function setupGlassLayout\(\)/);
   assert.match(source, /glass-session-side/);
   assert.match(source, /glass-settings-shell/);
   assert.match(source, /glass-message-layout/);
   assert.doesNotMatch(source, /PREVIEW_DATA|previewState|PREVIEW_INITIAL_THEME|PREVIEW_VIEW/);
-  assert.match(styles, /\.glass-library-layout/);
-  assert.match(styles, /\.glass-session-side/);
-  assert.match(styles, /\.glass-settings-shell/);
-  assert.match(styles, /\.glass-message-layout/);
-});
-
-test('production Glass+ navigation stays horizontal after moving into the header', () => {
-  assert.match(styles, /\.glass-navigation \.view-tabs\{[^}]*display:flex/s);
-  assert.match(styles, /\.glass-navigation \.view-tab\{[^}]*width:auto/s);
-});
-
-test('production inspector constrains the cover and lays out its copy beside it', () => {
-  assert.match(source, /glassMake\("div", "glass-inspector-row fusion-inspector-row"\)/);
-  assert.match(source, /glassMake\("img", "glass-inspector-image r5-inspector-image"\)/);
-  assert.match(source, /glassMake\("div", "glass-inspector-copy fusion-inspector-copy"\)/);
-});
-
-test('production message directory buttons use the Glass+ surface styles', () => {
-  assert.match(source, /glassButton\("glass-template-item"/);
-  assert.match(styles, /\.glass-template-item\{[^}]*border:1px solid var\(--line\);[^}]*background:var\(--surface\)/s);
-  assert.match(styles, /\.glass-template-item\[aria-current=true\]/);
-});
-
-test('blueprint catalog gives content more breathing room', () => {
-  assert.match(markup, /id="source"[\s\S]*id="weekday-buttons"/);
-  assert.match(styles, /\.catalog\{[^}]*grid-template-columns:repeat\(2,minmax\(360px,1fr\)/);
-  assert.match(styles, /\.weekday-filter\{grid-column:1\/-1/);
-  assert.match(styles, /--blueprint-body-size:13px/);
-  assert.match(styles, /line-height:1\.5/);
-});
-
-test('blueprint settings and test actions use readable columns', () => {
-  assert.match(styles, /\.preference-controls\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)/);
-  assert.match(styles, /\.test-push-actions\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)/);
-  assert.match(styles, /\.test-push-actions \.button\{[^}]*min-height:42px/);
-});
-
-test('message templates use two-column rows with local accordion behavior', () => {
-  assert.match(styles, /\.message-template-list\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)/);
-  assert.match(styles, /\.message-template-list\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:8px;align-items:start;grid-auto-rows:max-content\}/);
-  assert.doesNotMatch(styles, /\.message-template-card\[open\]\{grid-column:1\/-1\}/);
-  assert.match(styles, /\.message-template-card summary strong\{[^}]*font-size:13px/);
-  assert.match(styles, /\.test-push-targets,\.message-template-list\{grid-template-columns:1fr\}/);
-  assert.doesNotMatch(source, /closePeerTemplateCards|event\.shiftKey|peer\.open\s*=\s*false/);
-  assert.doesNotMatch(styles, /\.message-template-card:not\(\[open\]\)\{height:50px/);
-  assert.doesNotMatch(styles, /\.message-template-card\[open\]\{display:grid;grid-template-rows/);
-  assert.doesNotMatch(styles, /\.message-template-card\[open\] textarea\{[^}]*height:100%;min-height:0/);
-  assert.doesNotMatch(styles, /\.message-template-card\[open\] textarea\{[^}]*resize:none/);
-  assert.doesNotMatch(styles, /\.message-template-card\[open\] \.template-variables\{[^}]*overflow:auto/);
-  assert.match(styles, /\.message-template-card textarea\{[^}]*width:calc\(100% - 24px\);height:120px;min-height:120px/);
-  assert.match(styles, /\.message-template-card textarea\{[^}]*resize:vertical/);
-});
-
-test('settings and messages views fill the same workspace as the catalog', () => {
-  assert.match(styles, /\.app-shell\{[^}]*width:100%/);
-  assert.match(styles, /\.workspace\{[^}]*width:100%;max-width:none/);
-  assert.match(styles, /#settings-view,#messages-view\{width:100%/);
-  assert.match(markup, /<div class="mast-actions">[\s\S]*?<\/div>/);
-  const mastActions = markup.match(/<div class="mast-actions">[\s\S]*?<\/div>/)?.[0] || "";
-  assert.doesNotMatch(mastActions, /save-message-templates/);
-  assert.match(markup, /id="messages-view"[\s\S]*class="settings-heading"[\s\S]*id="save-message-templates"/);
-  assert.match(styles, /\.settings-heading,\.remote-info\{[^}]*justify-content:space-between/);
-});
-
-test('settings panels share a stacked heading and control layout', () => {
-  assert.match(styles, /\.preference-panel\{[^}]*grid-template-columns:1fr/);
-  assert.match(styles, /\.preference-controls\{[^}]*display:grid/);
-  assert.match(styles, /\.settings-heading h2,\.preference-panel h2,\.test-push-panel h2\{[^}]*font-size:21px/);
+  assert.match(styles, /\.r5-library-layout/);
+  assert.match(styles, /\.r5-session-side/);
+  assert.match(styles, /\.r5-settings-shell/);
+  assert.match(styles, /\.r5-message-layout/);
 });
 
 test('settings page exposes disabled daily and weekly subscription table schedules at midnight', () => {
@@ -473,7 +398,7 @@ test('card style and image theme save and reload independently from WebUI theme'
   assert.equal(app.document.documentElement.dataset.theme, 'dark');
 });
 
-test('message template cards start collapsed and variables are actionable', () => {
+test('message template definitions retain accessible variable actions', () => {
   assert.match(source, /<details class="message-template-card">/);
   assert.match(source, /class="variable-chip"/);
   assert.match(source, /title=\"\$\{safe\(description\)\}\"/);
@@ -542,30 +467,11 @@ test('catalog fetch status uses the dedicated Glass+ status host', () => {
   assert.match(markup, /<div id="save-status"/);
 });
 
-test('Glass+ status message stays readable without changing session controls', () => {
-  assert.match(styles, /\.status-inline\{[^}]*width:100%;max-width:min\(440px,100%\)/);
-  assert.match(styles, /\.glass-session-side\{/);
-  assert.doesNotMatch(source, /observeCatalogDock|catalog-dock-height/);
-});
-
 test('calendar month navigation restores focus after rerendering month buttons', () => {
   assert.match(controls, /function renderCalendar\(control, restoreFocus = ""\)/);
   assert.match(controls, /renderCalendar\(control, "previous"\)/);
   assert.match(controls, /renderCalendar\(control, "next"\)/);
   assert.match(controls, /focus\(\{ preventScroll: true \}\)/);
-});
-
-test('fetch button keeps readable foreground colors in both themes', () => {
-  assert.match(markup, /id="refresh"[^>]*>获取番组</);
-  assert.match(styles, /\.button-dark,\.button-accent\{[^}]*color:#fff/s);
-  assert.match(styles, /html\[data-theme="dark"\]\{[^}]*--blueprint-accent/);
-});
-
-test('weekday buttons receive more toolbar width than adaptation and year filters', () => {
-  assert.match(markup, /id="period-filter"/);
-  assert.match(styles, /\.toolbar\{[^}]*grid-template-columns:minmax\(112px,.8fr\) minmax\(80px,.65fr\) minmax\(260px,2fr\)/);
-  assert.match(styles, /\.weekday-buttons button\{[^}]*min-height:38px/);
-  assert.match(styles, /\.toolbar \.weekday-filter\{grid-column:1\/-1\}/);
 });
 
 test('empty future sources produce a compact fetch result instead of an error toast', () => {
@@ -587,20 +493,6 @@ test('catalog navigation and headings use subscription wording and settings owns
   assert.doesNotMatch(markup, /class="section-index"/);
 });
 
-test('mobile horizontal navigation keeps scrolling without visible scrollbars', () => {
-  assert.match(styles, /\.view-tabs,\s*\.r5-settings-nav\{[^}]*scrollbar-width:none/);
-  assert.match(styles, /\.view-tabs::-webkit-scrollbar,\s*\.r5-settings-nav::-webkit-scrollbar\{[^}]*display:none/);
-});
-
-test('reminder controls wrap inside narrow catalog cards', () => {
-  assert.match(styles, /\.reminder-controls\{[^}]*flex-wrap:wrap/);
-  assert.match(styles, /\.reminder-controls>label:last-child\{[^}]*white-space:nowrap/);
-});
-
-test('mobile message save button stays on one line without shrinking', () => {
-  assert.match(styles, /#messages-view \.settings-heading > \.button\{[^}]*flex:none;[^}]*white-space:nowrap/);
-});
-
 test('management UI loads custom controls and does not use native date inputs', () => {
   assert.match(markup, /src="\.\/controls\.js\?v=[\d.]+"/);
   assert.match(controls, /role", "listbox"|role="listbox"/);
@@ -611,20 +503,9 @@ test('management UI loads custom controls and does not use native date inputs', 
   assert.match(styles, /\.date-popover/);
   assert.match(controls, /positionPopover\(control\)/);
   assert.match(controls, /dataset\.placement\s*=\s*below < popupHeight \+ 8 && above > below \? "top" : "bottom"/);
-  assert.match(styles, /\.select-popover\[data-placement="top"\]/);
-  assert.match(styles, /\.date-popover\[data-placement="top"\]/);
-  assert.match(styles, /\.date-popover\[data-align="right"\]/);
-  assert.match(styles, /\.target-row select,\.target-row \.select-control\{[^}]*min-width:220px/);
-});
-
-test('push test panel uses a full-width heading and separate responsive control rows', () => {
-  assert.match(markup, /class="test-push-panel"[\s\S]*class="test-push-heading"/);
-  assert.match(markup, /class="test-push-targets"[\s\S]*id="test-target"[\s\S]*id="test-item"/);
-  assert.match(markup, /class="test-push-actions"[\s\S]*id="test-reminder-card"[\s\S]*id="test-update-card"/);
-  assert.match(styles, /\.test-push-panel\s*\{[^}]*display:\s*grid/s);
-  assert.match(styles, /\.test-push-actions\s*\{[^}]*grid-template-columns/s);
-  assert.match(styles, /\.test-push-panel\{[^}]*padding:13px 14px/);
-  assert.match(styles, /\.test-push-actions \.button\{[^}]*font-size:10px/s);
+  assert.match(styles, /\.select-popover\[data-placement=top\]/);
+  assert.match(styles, /\.date-popover\[data-placement=top\]/);
+  assert.match(styles, /\.date-popover\[data-align=right\]/);
 });
 
 test('YUC remains available in source filter even when the current items lack it', () => {
@@ -635,6 +516,6 @@ test('YUC remains available in source filter even when the current items lack it
 
 test('catalog cards make Bangumi covers links and let other card areas toggle selection', () => {
   assert.match(source, /class="cover-link"/);
-  assert.match(source, /event\.target\.closest\("a, input, button, select, label"\)/);
+  assert.match(source, /event\.target\.closest\("a, input, button, select, label, details"\)/);
   assert.match(source, /updateSelected\(\)/);
 });

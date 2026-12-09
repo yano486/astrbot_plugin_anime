@@ -4,7 +4,7 @@ const state = { items: [], targets: [], subscriptions: new Map(), subscriptionsT
 const templateSelections = new Map();
 let testItemsRequest = 0;
 let glassLayoutReady = false;
-let glassActiveTemplate = "";
+let glassActiveTemplate = "reminder_lead";
 let glassMessageUI = null;
 let glassSettingsUI = null;
 let glassSelectedItemKey = "";
@@ -299,7 +299,12 @@ function render() {
   items.sort((left, right) => (itemOrder[left.item_type] ?? 9) - (itemOrder[right.item_type] ?? 9));
   $("#count").textContent = `${items.length} 部`;
   const catalog = $("#catalog"); catalog.replaceChildren();
-  if (!items.length) { catalog.innerHTML = '<div class="empty">当前筛选没有作品。可以检查来源状态或尝试放宽筛选条件。</div>'; return; }
+  if (!items.length) {
+    catalog.innerHTML = '<div class="empty">当前筛选没有作品。可以检查来源状态或尝试放宽筛选条件。</div>';
+    renderSessionInspector(null);
+    updateGlassSelection();
+    return;
+  }
   items.forEach(item => {
     const movie = isMovie(item);
     const selected = state.subscriptions.get(item.key) || { enabled: false, lead_minutes: movie ? 0 : 15, on_time: true };
@@ -314,14 +319,22 @@ function render() {
     const timing = movie
       ? `<div class="movie-release"><label>上映日期</label><div class="date-field"><input class="release-at" type="hidden" value="${safe(movieReleaseValue(item))}"></div><small>OVA 与剧场版仅按日期触发提醒，不使用 TV 的提前分钟设置。</small><div class="release-actions"><button class="button button-quiet save-release" type="button">保存上映日期</button><button class="button button-quiet reset-release" type="button">恢复来源日期</button></div></div>`
       : `<div class="reminder-controls"><label>提前</label><input class="lead" type="number" min="0" max="1440" step="5" value="${Number(selected.lead_minutes) || 0}"><span>分钟</span><label><input class="on-time" type="checkbox" ${selected.on_time ? "checked" : ""}> 准点提醒</label></div>`;
-    const displayTime = movie ? `上映日期：${safe(item.release_date || "待确认")}` : safe(firstTime(item));
-    card.innerHTML = `${cover}<div class="card-main"><div class="card-top">${role}${adaptationBadges}<i class="badge badge-cont">${safe(item.item_type || "类型待确认")}</i><i class="badge">${safe(item.region === "jp" ? "日本" : item.region === "mixed" ? "地区混合" : "地区待确认")}</i></div><h3>${safe(item.title_cn || item.title)}</h3><div class="original">${safe(item.title)}</div><div class="air-time">${displayTime}</div><div class="meta">${safe((item.genres || []).slice(0,4).join(" · "))}</div><div class="meta">来源：${safe((item.sources || []).join("、") || "尚无排期来源")}</div>${note}${timing}</div><input class="card-check" type="checkbox" ${selected.enabled ? "checked" : ""} aria-label="订阅 ${safe(item.title_cn || item.title)}">`;
+    const fullTime = movie ? `上映日期：${item.release_date || "待确认"}` : firstTime(item);
+    const clock = /^(北京|日本) 周(.) (\d\d:\d\d) → (北京|日本) 周(.) (\d\d:\d\d)$/.exec(fullTime);
+    const displayTime = clock
+      ? `<strong class="r5-time">${clock[3]}</strong><span class="r5-time-caption">周${clock[2]} · ${clock[1]}时间</span>`
+      : safe(fullTime);
+    card.innerHTML = `${cover}<div class="card-main"><div class="card-top">${role}${adaptationBadges}<i class="badge badge-cont">${safe(item.item_type || "类型待确认")}</i><i class="badge">${safe(item.region === "jp" ? "日本" : item.region === "mixed" ? "地区混合" : "地区待确认")}</i></div><h3 title="${safe(item.title_cn || item.title)}">${safe(item.title_cn || item.title)}</h3><div class="air-time" title="${safe(fullTime)}">${displayTime}</div><div class="fusion-card-actions"><details class="r5-card-options"><summary>提醒与详情</summary><div class="r5-card-options-body"><div class="original">${safe(item.title)}</div><div class="meta">${safe((item.genres || []).slice(0,4).join(" · "))}</div><div class="meta">来源：${safe((item.sources || []).join("、") || "尚无排期来源")}</div>${note}${timing}</div></details></div></div><label class="r5-subscribe"><input class="card-check" type="checkbox" ${selected.enabled ? "checked" : ""} aria-label="订阅 ${safe(item.title_cn || item.title)}"><span class="r5-subscribe-text">${selected.enabled ? "已订阅" : "订阅"}</span></label>`;
     const inspect = document.createElement("button");
     inspect.type = "button";
-    inspect.className = "button glass-card-inspect";
-    inspect.textContent = "查看摘要";
+    inspect.className = "r5-inspect";
+    inspect.textContent = "查看";
     inspect.addEventListener("click", event => { event.stopPropagation(); glassSelectedItemKey = item.key; renderSessionInspector(item); });
-    card.querySelector(".card-main")?.append(inspect);
+    card.querySelector(".fusion-card-actions").append(inspect);
+    card.querySelector(".r5-card-options").addEventListener("click", event => {
+      event.stopPropagation();
+      if (event.target.closest(".date-trigger")) fitGlassCalendar(card.querySelector(".date-popover"));
+    });
     const checkbox = card.querySelector(".card-check");
     const updateSelected = () => {
       const old = state.subscriptions.get(item.key) || {};
@@ -329,6 +342,8 @@ function render() {
       const onTime = movie ? false : card.querySelector(".on-time").checked;
       state.subscriptions.set(item.key, {...old, enabled: checkbox.checked, lead_minutes: lead, on_time: onTime});
       card.classList.toggle("subscribed", checkbox.checked);
+      card.querySelector(".r5-subscribe-text").textContent = checkbox.checked ? "已订阅" : "订阅";
+      updateGlassSelection();
     };
     checkbox.addEventListener("change", updateSelected);
     if (movie) {
@@ -339,15 +354,16 @@ function render() {
       card.querySelector(".on-time").addEventListener("change", e => { const old = state.subscriptions.get(item.key) || {}; state.subscriptions.set(item.key, {...old, on_time: e.target.checked, enabled: checkbox.checked, lead_minutes: Number(card.querySelector(".lead").value) || 0}); });
     }
     card.addEventListener("click", event => {
-      if (event.target.closest("a, input, button, select, label")) return;
+      if (event.target.closest("a, input, button, select, label, details")) return;
       checkbox.checked = !checkbox.checked;
       updateSelected();
     });
     catalog.append(card);
   });
   window.AnimeControls?.enhanceAll(catalog);
-  const selectedItem = state.items.find(item => item.key === glassSelectedItemKey) || items[0];
+  const selectedItem = items.find(item => item.key === glassSelectedItemKey) || items[0];
   if (selectedItem) { glassSelectedItemKey = selectedItem.key; renderSessionInspector(selectedItem); }
+  updateGlassSelection();
 }
 
 function showView(view) {
@@ -360,8 +376,9 @@ function showView(view) {
   $("#show-settings").classList.toggle("active", settings);
   $("#show-messages").classList.toggle("active", view === "messages");
   if (document.body?.dataset) document.body.dataset.view = view;
-  const title = {catalog: "动画订阅", settings: "设置", messages: "消息文本"}[view];
-  if (title && $(".masthead h1")) $(".masthead h1").textContent = title;
+  const title = {catalog: "动画订阅", settings: "推送设置", messages: "消息文本"}[view];
+  if (title && $(".r5-page-title h1")) $(".r5-page-title h1").textContent = title;
+  if (view === "messages") revealGlassActiveTemplate();
 }
 
 function glassMake(tag, className = "", text = undefined) {
@@ -385,31 +402,50 @@ function glassSafeHref(value = "") {
   } catch { return ""; }
 }
 
+function fitGlassCalendar(popup) {
+  if (!popup || popup.hidden) return;
+  const wrapper = popup.closest(".date-control").getBoundingClientRect();
+  const width = popup.getBoundingClientRect().width;
+  const viewport = document.documentElement.clientWidth;
+  const left = Math.max(12, Math.min(wrapper.left, viewport - width - 12));
+  popup.style.left = `${left - wrapper.left}px`;
+  popup.style.right = "auto";
+}
+
 function renderSessionInspector(item) {
   const inspector = $(".glass-inspector");
-  if (!inspector || !item) return;
-  inspector.replaceChildren(glassMake("h3", "", "当前作品"));
+  if (!inspector) return;
+  inspector.hidden = !item;
+  if (!item) return;
+  inspector.replaceChildren(glassMake("h3", "", "正在浏览"));
   const row = glassMake("div", "glass-inspector-row fusion-inspector-row");
-  const image = glassMake("img", "glass-inspector-image r5-inspector-image");
-  image.src = glassSafeHref(item.cover_url);
-  image.alt = `${item.title_cn || item.title || "作品"} 封面`;
+  const imageUrl = glassSafeHref(item.cover_url);
+  const image = glassMake(imageUrl ? "img" : "div", "r5-inspector-image");
+  if (imageUrl) {
+    image.src = imageUrl;
+    image.alt = `${item.title_cn || item.title || "作品"} 封面`;
+  } else {
+    image.classList.add("cover-empty");
+    image.textContent = "番";
+  }
   const copy = glassMake("div", "glass-inspector-copy fusion-inspector-copy");
   copy.append(glassMake("h2", "", item.title_cn || item.title || "未命名作品"));
-  if (item.title && item.title_cn && item.title !== item.title_cn) copy.append(glassMake("p", "", item.title));
-  copy.append(glassMake("p", "", `${item.item_type || "类型待确认"} · ${(item.genres || []).slice(0, 3).join(" · ") || "题材待确认"}`));
+  copy.append(glassMake("p", "", (item.genres || []).join(" · ") || "题材待确认"));
   const detailUrl = glassSafeHref(item.detail_url || (item.bangumi_id ? `https://bgm.tv/subject/${item.bangumi_id}` : ""));
   if (detailUrl) {
-    const link = glassMake("a", "", "打开 Bangumi 详情 ↗");
+    const link = glassMake("a", "", "Bangumi 详情 ↗");
     link.href = detailUrl; link.target = "_blank"; link.rel = "noopener noreferrer"; copy.append(link);
   }
   row.append(image, copy);
-  inspector.append(row, glassMake("p", "glass-inspector-time", isMovie(item) ? `上映日期：${item.release_date || "待确认"}` : firstTime(item)));
+  inspector.append(row, glassMake("p", "fusion-inspector-time", isMovie(item) ? `上映日期：${item.release_date || "待确认"}` : firstTime(item)));
+  document.querySelectorAll(".anime-card").forEach(card => card.classList.toggle("fusion-inspected", card.dataset.itemKey === item.key));
 }
 
 function updateGlassSelection() {
   const selection = $(".glass-selection");
   if (!selection) return;
-  selection.textContent = state.subscriptionsTarget === $("#target").value
+  const targetId = $("#target").value;
+  selection.textContent = targetId && state.subscriptionsTarget === targetId
     ? `已选 ${[...state.subscriptions.values()].filter(item => item.enabled).length} 部作品`
     : "请先读取当前会话订阅";
 }
@@ -425,22 +461,33 @@ function renderGlassMessageDirectory() {
   for (const card of cards) {
     const key = card.querySelector("textarea")?.dataset.templateKey || "";
     card.dataset.glassKey = key;
+    card.open = true;
     const variables = card.querySelector(".template-variables");
     if (variables) glassVariableNodes.set(key, variables);
     const option = document.createElement("option"); option.value = key; option.textContent = card.querySelector("summary strong")?.textContent || key; glassMessageUI.select.append(option);
   }
   for (const [category, label] of Object.entries(categories)) {
-    const group = glassMake("div", "glass-template-group");
-    group.append(glassMake("h4", "", label));
+    glassMessageUI.directory.append(glassMake("h4", "", label));
     cards.filter(card => categoryOf(card.dataset.glassKey) === category).forEach(card => {
       const key = card.dataset.glassKey;
-      group.append(glassButton("glass-template-item", card.querySelector("summary strong")?.textContent || key, () => setGlassActiveTemplate(key)));
+      const button = glassButton("r5-template-item glass-template-item", card.querySelector("summary strong")?.textContent || key, () => setGlassActiveTemplate(key));
+      button.dataset.templateKey = key;
+      glassMessageUI.directory.append(button);
     });
-    if (group.children.length > 1) glassMessageUI.directory.append(group);
   }
   const fallback = cards.some(card => card.dataset.glassKey === glassActiveTemplate) ? glassActiveTemplate : cards[0]?.dataset.glassKey;
   if (fallback) setGlassActiveTemplate(fallback);
   window.AnimeControls?.enhanceAll(glassMessageUI.toolbar);
+}
+
+function revealGlassActiveTemplate() {
+  const directory = glassMessageUI?.directory;
+  const selected = directory?.querySelector('[aria-current="true"]');
+  if (!selected || !directory.clientHeight) return;
+  const item = selected.getBoundingClientRect();
+  const container = directory.getBoundingClientRect();
+  if (item.top < container.top + 12) directory.scrollTop += item.top - container.top - 12;
+  else if (item.bottom > container.bottom - 12) directory.scrollTop += item.bottom - container.bottom + 12;
 }
 
 function setGlassActiveTemplate(key) {
@@ -450,18 +497,18 @@ function setGlassActiveTemplate(key) {
   if (!active) return;
   glassActiveTemplate = key;
   cards.forEach(card => {
+    const variables = glassVariableNodes.get(card.dataset.glassKey);
+    if (variables && variables.parentElement !== card) card.append(variables);
     const selected = card === active;
-    card.hidden = !selected;
-    card.open = selected;
     card.classList.toggle("r5-active-template", selected);
   });
   glassMessageUI.directory.querySelectorAll("[data-template-key]").forEach(button => button.setAttribute("aria-current", String(button.dataset.templateKey === key)));
-  glassMessageUI.directory.querySelectorAll(".glass-template-item").forEach(button => button.setAttribute("aria-current", String(button.textContent === active.querySelector("summary strong")?.textContent)));
   const variables = glassVariableNodes.get(key) || active.querySelector(".template-variables");
   glassMessageUI.variables.replaceChildren(glassMake("h3", "", "可用变量"), glassMake("p", "", "点击插入正文，悬停查看说明。"));
   if (variables) glassMessageUI.variables.append(variables);
   glassMessageUI.select.value = key;
   window.AnimeControls?.refresh(glassMessageUI.select);
+  revealGlassActiveTemplate();
 }
 
 function setupGlassLayout() {
@@ -476,42 +523,62 @@ function setupGlassLayout() {
   document.documentElement.dataset.direction = "glass-plus";
   tabs?.querySelectorAll?.(".nav-glyph").forEach(node => { node.hidden = true; });
   const navigation = glassMake("header", "r5-navigation glass-navigation");
-  navigation.append(brand, tabs, glassMake("span", "r5-nav-note", "AstrBot · 动画订阅"));
+  navigation.append(brand, tabs, glassMake("span", "r5-nav-note", `AstrBot · ${$(".webui-version").textContent}`));
   const topbar = glassMake("header", "r5-topbar glass-topbar");
   const titleBlock = glassMake("div", "r5-page-title glass-page-title"); titleBlock.append(pageTitle); topbar.append(titleBlock, mastActions);
   const statusHost = glassMake("div", "r5-status-host glass-status-host"); statusHost.append(saveStatus);
   const content = glassMake("div", "r5-content glass-content"); content.append(catalogView, settingsView, messagesView);
   workspace.replaceChildren(topbar, statusHost, content, footer); app.replaceChildren(navigation, workspace);
 
+  search.setAttribute("aria-label", "搜索作品");
+  $("#query").setAttribute("aria-label", "搜索作品");
+  search.querySelector("span").innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>';
   const binding = glassMake("details", "glass-binding r5-binding");
   binding.append(glassMake("summary", "", "绑定新会话"), targetRow.querySelector(".target-hint"));
-  const commandButtons = glassMake("div", "glass-command-buttons r5-command-buttons"); commandButtons.append(saveButton, loadButton);
+  const commandButtons = glassMake("div", "glass-command-buttons r5-command-buttons"); commandButtons.append(loadButton, saveButton);
   const selection = glassMake("p", "glass-selection r5-selection"); selection.setAttribute("aria-live", "polite");
   const targetLabel = targetRow.querySelector("label"); const targetSelect = targetRow.querySelector("select"); targetRow.replaceChildren(targetLabel, targetSelect);
   commands.replaceChildren(glassMake("h2", "", "当前会话"), targetRow, selection, commandButtons, binding);
-  const filterShell = glassMake("div", "fusion-filters glass-filter-shell");
+
+  const extraFilters = glassMake("details", "r5-extra-filters");
+  extraFilters.append(glassMake("summary", "", "更多筛选"));
+  const extraGrid = glassMake("div", "r5-extra-grid");
+  ["region", "adaptation-type", "source"].forEach(id => extraGrid.append($("#" + id).closest(".filter-control")));
+  extraFilters.append(extraGrid);
+  toolbar.append(extraFilters);
+  for (const day of weekday.querySelectorAll("button")) {
+    day.textContent = day.dataset.weekday ? "周" + "一二三四五六日"[Number(day.dataset.weekday) - 1] : "全部";
+  }
+  const filterShell = glassMake("section", "fusion-filters glass-filter-shell");
+  filterShell.setAttribute("aria-label", "筛选作品");
   const filterLine = glassMake("div", "glass-filter-line r5-filter-line"); filterLine.append(search, toolbar); filterShell.append(filterLine, weekday);
   const sourceDetails = glassMake("details", "glass-source-details r5-source-details"); sourceDetails.append(glassMake("summary", "", "数据源"), $("#source-status"));
-  catalogHead.append(sourceDetails); catalogHead.querySelector(".legend")?.remove();
-  const browser = glassMake("div", "r5-browser glass-library-browser"); browser.append(statusbar, filterShell, catalogHead, catalog);
+  catalogHead.querySelector("h2").textContent = "作品片库";
+  catalogHead.querySelector(".legend").hidden = true;
+  statusbar.append(sourceDetails);
+  catalogHead.append(statusbar);
+  const browser = glassMake("div", "r5-browser glass-library-browser"); browser.append(filterShell, catalogHead, catalog);
   const side = glassMake("aside", "glass-session-side r5-session-side"); const inspector = glassMake("section", "glass-inspector r5-inspector"); side.append(commands, inspector);
   const library = glassMake("div", "glass-library-layout r5-library-layout"); library.append(browser, side); catalogView.replaceChildren(library);
+  window.addEventListener("resize", () => catalog.querySelectorAll(".date-popover:not([hidden])").forEach(fitGlassCalendar));
 
   const preferences = $("#schedule-source")?.closest(".preference-panel");
   const tablePanel = $(".table-push-panel"), whitelistPanel = $(".whitelist-panel"), testPanel = $(".test-push-panel"), remoteInfo = $(".remote-info");
   const fields = Object.fromEntries(["schedule-source", "display-timezone", "exclude-r18", "push-mode", "card-style", "card-theme"].map(id => [id, $("#" + id)?.closest(".preference-field")]));
   const makeSettingsGroup = (title, description, ids) => {
     const group = glassMake("section", "glass-settings-group r5-preference-group");
-    group.append(glassMake("h2", "", title), glassMake("p", "", description));
+    const intro = glassMake("div", "r5-section-intro");
+    intro.append(glassMake("h2", "", title), glassMake("p", "", description));
+    group.append(intro);
     const controls = glassMake("div", "preference-controls"); ids.forEach(id => fields[id] && controls.append(fields[id])); group.append(controls); return group;
   };
   const scheduleGroup = makeSettingsGroup("排期与时间", "选择排期来源、显示时区和内容范围。", ["schedule-source", "display-timezone", "exclude-r18"]);
-  const styleGroup = makeSettingsGroup("卡片与推送", "推送方式、单部卡片样式和图片配色独立保存。", ["push-mode", "card-style", "card-theme"]);
-  const savePreferencesButton = $("#save-preferences"); styleGroup.querySelector(".preference-controls")?.append(savePreferencesButton);
+  const styleGroup = makeSettingsGroup("卡片与推送", "图片配色独立于管理页主题。", ["push-mode", "card-style", "card-theme"]);
   const scheduleHelp = preferences?.querySelector(":scope > small"); if (scheduleHelp) scheduleGroup.append(scheduleHelp);
-  const settingsHeading = $("#settings-view > .settings-heading");
+  const settingsHeading = glassMake("header", "r5-settings-heading");
+  settingsHeading.append(glassMake("p", "", "排期、推送与定时番组统一保存；会话白名单单独保存。"), $("#save-preferences"));
   const settingsNav = glassMake("nav", "glass-settings-nav r5-settings-nav"); settingsNav.setAttribute("aria-label", "设置分类");
-  const panes = [scheduleGroup, styleGroup, tablePanel, whitelistPanel, glassMake("section", "glass-settings-group")];
+  const panes = [scheduleGroup, styleGroup, tablePanel, whitelistPanel, glassMake("section", "r5-test-group")];
   panes[4].append(testPanel, remoteInfo);
   const settingButtons = ["排期与时间", "卡片与推送", "定时番组", "会话白名单", "测试与访问"].map((name, index) => glassButton("glass-settings-tab r5-settings-tab", name, () => selectGlassSettings(index)));
   settingsNav.append(glassMake("span", "glass-settings-caption fusion-nav-caption", "设置分类"), ...settingButtons);
@@ -521,14 +588,16 @@ function setupGlassLayout() {
   function selectGlassSettings(index) { glassSettingsUI.active = index; panes.forEach((pane, i) => { pane.hidden = i !== index; }); settingButtons.forEach((button, i) => button.setAttribute("aria-current", String(i === index))); }
   glassSettingsUI = { active: 0, select: selectGlassSettings }; selectGlassSettings(0);
 
-  const messageTemplates = $("#message-templates"), messageHeading = $("#messages-view > .settings-heading");
+  const messageTemplates = $("#message-templates"), messageHeading = glassMake("header", "r5-message-heading");
+  messageHeading.append($("#messages-view .settings-heading p"), $("#save-message-templates"));
   const directory = glassMake("nav", "glass-template-directory r5-template-directory"); directory.setAttribute("aria-label", "消息模板目录");
-  const select = glassMake("select", "glass-template-select"); select.setAttribute("aria-label", "选择消息模板");
+  const select = glassMake("select", "fusion-template-select"); select.setAttribute("aria-label", "选择消息模板");
   const toolbarHost = glassMake("div", "glass-message-toolbar r5-message-toolbar"); toolbarHost.append(glassMake("span", "glass-editor-caption fusion-editor-caption", "消息正文"), select);
   const documentArea = glassMake("div", "glass-document-area r5-document-area"); documentArea.append(toolbarHost, messageTemplates);
   const variables = glassMake("aside", "glass-variables r5-variables-aside");
   const messageLayout = glassMake("div", "glass-message-layout r5-message-layout"); messageLayout.append(directory, documentArea, variables);
   const messageHelp = $("#messages-view .message-template-panel > small");
+  messageHelp.textContent = "选择模板后编辑正文；变量插入光标处。保存消息文本时会保存所有模板。";
   messagesView.replaceChildren(messageHeading, messageLayout, messageHelp);
   glassMessageUI = { directory, select, toolbar: toolbarHost, variables };
   select.addEventListener("change", () => setGlassActiveTemplate(select.value));
@@ -813,7 +882,7 @@ function renderTemplateEditors() {
     if (definition && textarea) textarea.value = definition.default;
   }));
   container.querySelectorAll?.("summary").forEach(summary => summary.addEventListener("click", event => {
-    if (event.target.closest?.(".reset-template")) event.preventDefault();
+    event.preventDefault();
   }));
   container.querySelectorAll?.("textarea[data-template-key]").forEach(textarea => {
     const templateKey = textarea.dataset.templateKey;

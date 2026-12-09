@@ -365,6 +365,23 @@ test('production layout has Glass+ library, session, settings, and message regio
   assert.match(styles, /\.glass-message-layout/);
 });
 
+test('production Glass+ navigation stays horizontal after moving into the header', () => {
+  assert.match(styles, /\.glass-navigation \.view-tabs\{[^}]*display:flex/s);
+  assert.match(styles, /\.glass-navigation \.view-tab\{[^}]*width:auto/s);
+});
+
+test('production inspector constrains the cover and lays out its copy beside it', () => {
+  assert.match(source, /glassMake\("div", "glass-inspector-row fusion-inspector-row"\)/);
+  assert.match(source, /glassMake\("img", "glass-inspector-image r5-inspector-image"\)/);
+  assert.match(source, /glassMake\("div", "glass-inspector-copy fusion-inspector-copy"\)/);
+});
+
+test('production message directory buttons use the Glass+ surface styles', () => {
+  assert.match(source, /glassButton\("glass-template-item"/);
+  assert.match(styles, /\.glass-template-item\{[^}]*border:1px solid var\(--line\);[^}]*background:var\(--surface\)/s);
+  assert.match(styles, /\.glass-template-item\[aria-current=true\]/);
+});
+
 test('blueprint catalog gives content more breathing room', () => {
   assert.match(markup, /id="source"[\s\S]*id="weekday-buttons"/);
   assert.match(styles, /\.catalog\{[^}]*grid-template-columns:repeat\(2,minmax\(360px,1fr\)/);

@@ -389,11 +389,11 @@ function renderSessionInspector(item) {
   const inspector = $(".glass-inspector");
   if (!inspector || !item) return;
   inspector.replaceChildren(glassMake("h3", "", "当前作品"));
-  const row = glassMake("div", "glass-inspector-row");
-  const image = glassMake("img", "glass-inspector-image");
+  const row = glassMake("div", "glass-inspector-row fusion-inspector-row");
+  const image = glassMake("img", "glass-inspector-image r5-inspector-image");
   image.src = glassSafeHref(item.cover_url);
   image.alt = `${item.title_cn || item.title || "作品"} 封面`;
-  const copy = glassMake("div", "glass-inspector-copy");
+  const copy = glassMake("div", "glass-inspector-copy fusion-inspector-copy");
   copy.append(glassMake("h2", "", item.title_cn || item.title || "未命名作品"));
   if (item.title && item.title_cn && item.title !== item.title_cn) copy.append(glassMake("p", "", item.title));
   copy.append(glassMake("p", "", `${item.item_type || "类型待确认"} · ${(item.genres || []).slice(0, 3).join(" · ") || "题材待确认"}`));

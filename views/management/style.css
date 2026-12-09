@@ -146,9 +146,14 @@ footer{border-color:var(--line);padding:18px 0 22px;margin-top:34px;font-size:11
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important;scroll-behavior:auto!important}.cover-link:hover .cover{transform:none}button:active{transform:none}}
 
 /* Production Glass+ hooks remain explicit so the layout contract is readable. */
+.glass-navigation .view-tabs{display:flex;align-items:center;flex:0 1 auto;gap:3px;margin:0;padding:5px;border:1px solid var(--glass-edge);border-radius:99px;background:var(--glass);backdrop-filter:blur(22px) saturate(1.4);box-shadow:var(--shadow),inset 0 1px 0 #ffffff61;overflow:auto}
+.glass-navigation .view-tab{width:auto;flex:0 0 auto;white-space:nowrap}
 .glass-library-layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:26px;align-items:start}
 .glass-session-side{position:sticky;top:24px;min-width:0}
 .glass-filter-shell{position:relative;z-index:5}
+.glass-template-item{display:block;width:100%;min-height:37px;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);font:inherit;font-size:12px;line-height:1.6;text-align:left;cursor:pointer}
+.glass-template-item:hover,.glass-template-item[aria-current=true]{border-color:var(--accent);background:var(--surface);color:var(--accent)}
+.glass-template-item[aria-current=true]{font-weight:600;box-shadow:0 2px 7px #29495708}
 .target-row .select-source{width:1px!important;min-width:0!important}
 .glass-settings-shell{display:grid;grid-template-columns:215px minmax(0,1fr);min-height:440px;align-items:start;padding:25px;gap:30px}
 .glass-message-layout{display:grid;grid-template-columns:207px minmax(0,1fr) 190px;gap:22px;align-items:start}

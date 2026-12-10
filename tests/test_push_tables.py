@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from astrbot_plugin_anime.core.models import AnimeItem, Schedule
+from astrbot_plugin_anime.core.models import AnimeItem, Episode, Schedule
 from astrbot_plugin_anime.rendering.push_tables import (
     airings_between,
     cleanup_generated_tables,
@@ -86,6 +86,32 @@ class PushTableTests(unittest.TestCase):
             with Image.open(path) as image:
                 self.assertEqual(image.getpixel((0, 0)), (16, 27, 33))
 
+    def test_daily_and_weekly_tables_show_episode_number_and_confirmed_total(self):
+        from dataclasses import replace
+        from datetime import timezone
+        from astrbot_plugin_anime.rendering.push_tables import Airing, render_weekly_image
+
+        item = replace(self.item, episode_count=13, episodes=[Episode(number=11)])
+        row = Airing(
+            item,
+            item.schedules[0],
+            datetime(2026, 12, 14, 16, 30, tzinfo=timezone.utc),
+        )
+        real_text = ImageDraw.ImageDraw.text
+
+        for renderer, name in ((render_airings_image, "daily"), (render_weekly_image, "weekly")):
+            drawn = []
+
+            def draw_text(draw, xy, text, *args, **kwargs):
+                drawn.append(str(text))
+                return real_text(draw, xy, text, *args, **kwargs)
+
+            with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
+                renderer("订阅番组", [row], Path(directory) / f"{name}.png")
+
+            with self.subTest(table=name):
+                self.assertIn("第 11 / 13 集", drawn)
+
     def test_all_image_types_support_layouts_without_drawing_sources(self) -> None:
         from astrbot_plugin_anime.rendering.push_tables import render_weekly_image
 
@@ -128,7 +154,7 @@ class PushTableTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, self.assertRaisesRegex(ValueError, "card_style"):
             render_notification_card(self.item, "reminder", Path(directory) / "invalid.png", card_style="bad")
 
-    def test_empty_compact_weekdays_leave_space_for_date_and_count(self) -> None:
+    def test_empty_weekdays_keep_their_dates_without_large_vertical_gaps(self) -> None:
         from astrbot_plugin_anime.rendering.push_tables import render_weekly_image
 
         rows = airings_between([self.item], datetime(2026, 10, 5, tzinfo=ZoneInfo("Asia/Shanghai")), datetime(2026, 10, 12, tzinfo=ZoneInfo("Asia/Shanghai")))
@@ -141,9 +167,14 @@ class PushTableTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
             render_weekly_image("本周番组", rows, Path(directory) / "empty-days.png", card_style="compact")
-            weekday_y = [xy[1] for xy, text in drawn if text in ["周" + day for day in "一二三四五六日"]]
-        self.assertEqual(len(weekday_y), 7)
-        self.assertTrue(all(right - left >= 130 for left, right in zip(weekday_y, weekday_y[1:])))
+            weekday_rows = [(xy[1], text) for xy, text in drawn if str(text).startswith("周")]
+        self.assertEqual(len(weekday_rows), 7)
+        self.assertEqual(
+            [text for _, text in weekday_rows],
+            [f"周{day}  10.{date:02}" for day, date in zip("一二三四五六日", range(5, 12))],
+        )
+        weekday_y = [y for y, _ in weekday_rows]
+        self.assertTrue(all(72 <= right - left <= 280 for left, right in zip(weekday_y, weekday_y[1:])))
 
     def test_display_times_mark_cross_midnight_and_movie_dates_stay_date_only(self):
         from astrbot_plugin_anime.rendering.push_tables import Airing
@@ -158,8 +189,8 @@ class PushTableTests(unittest.TestCase):
         row = Airing(self.item, self.item.schedules[0], datetime(2026, 11, 11, 23, 30, tzinfo=ZoneInfo("Asia/Shanghai")))
         with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
             render_airings_image("今日番组", [row], Path(directory) / "midnight.png")
-            self.assertIn("日本时间 · 次日", drawn)
-            self.assertIn("00:30", drawn)
+            self.assertIn("日本时间", drawn)
+            self.assertIn("次日 00:30", drawn)
             drawn.clear()
             movie = AnimeItem(key="ova", title="OVA", item_type="ova", release_date="2027-01-15")
             render_notification_card(movie, "reminder", Path(directory) / "ova.png")

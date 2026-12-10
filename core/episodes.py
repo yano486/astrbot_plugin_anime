@@ -55,4 +55,9 @@ def episode_label(
     if schedule is None or airing_at is None:
         return ""
     episode = episode_for_airing(item, schedule, airing_at)
-    return f"第 {episode.number} 集" if episode and episode.number > 0 else ""
+    if episode is None or episode.number <= 0:
+        return ""
+    total = item.episode_count
+    if isinstance(total, int) and total >= episode.number > 0:
+        return f"第 {episode.number} / {total} 集"
+    return f"第 {episode.number} 集"

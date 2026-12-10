@@ -61,8 +61,10 @@ def episode_label(item, on_date=None, *, schedule=None, airing_at=None) -> str:
 
 
 def header_layout(title: str, caption: str, width: int) -> tuple[int, int]:
-    caption_y = max(126, 66 + text_height(title, width - 240, 36, True) + 15)
-    divider_y = max(178, caption_y + text_height(caption, width - 240, 18) + 25)
+    title_y = 54
+    text_width = width - 64 - 240
+    caption_y = max(120, title_y + text_height(title, text_width, 46, True) + 12)
+    divider_y = max(180, caption_y + text_height(caption, text_width, 26) + 22)
     return caption_y, divider_y
 
 
@@ -88,16 +90,23 @@ class CardCanvas:
         self.draw.rounded_rectangle(box, radius=radius, fill=self.colors[fill], outline=self.colors["line"], width=1)
 
     def badge(self, x: int, y: int, text: str, size: int = 22) -> int:
-        width = int(font(size, True).getlength(text)) + 28
+        text_width = int(font(size).getlength(text))
+        horizontal_padding = 16
+        vertical_padding = 10
         self.draw.rounded_rectangle(
-            (x - 12, y - 8, x + width, y + size + 18),
-            radius=(size + 26) // 2,
+            (
+                x - horizontal_padding,
+                y - vertical_padding,
+                x + text_width + horizontal_padding,
+                y + size + vertical_padding,
+            ),
+            radius=(size + vertical_padding * 2) // 2,
             fill=self.colors["accent"],
             outline=self.colors["ink"],
             width=1,
         )
-        self.draw.text((x, y), text, font=font(size, True), fill=self.colors["bg"])
-        return width
+        self.draw.text((x, y), text, font=font(size), fill=self.colors["bg"])
+        return text_width + horizontal_padding * 2
 
     def cover(self, path: Path | None, box):
         x, y, width, height = box
@@ -117,16 +126,18 @@ class CardCanvas:
 
     def header(self, title: str, caption: str, count: int):
         caption_y, divider_y = header_layout(title, caption, self.width)
-        self.text(36, 26, "A  动画订阅", 18, "accent", True)
-        self.text(36, 66, title, 36, bold=True, width=self.width - 240)
-        self.text(36, caption_y, caption, 18, "muted", width=self.width - 240)
-        self.text(self.width - 140, 76, str(count), 38, "accent", True, width=105)
-        self.text(self.width - 140, 130, "部动画", 16, "muted", width=105)
-        self.draw.line((36, divider_y, self.width - 36, divider_y), fill=self.colors["line"])
+        left = 64
+        right = self.width - 64
+        count_text = f"{count} 部"
+        count_width = int(font(32).getlength(count_text)) + 1
+        self.text(left, 54, title, 46, bold=True, width=self.width - 64 - 240)
+        self.text(left, caption_y, caption, 26, "muted", width=self.width - 64 - 240)
+        self.text(right - count_width, 72, count_text, 32, "muted", width=count_width)
+        self.draw.line((left, divider_y, right, divider_y), fill=self.colors["line"])
 
     def footer(self, y: int):
-        self.draw.line((36, y, self.width - 36, y), fill=self.colors["line"])
-        self.text(36, y + 16, "按排期提醒 · 临时改期以官方信息为准", 16, "muted")
+        self.draw.line((64, y, self.width - 64, y), fill=self.colors["line"])
+        self.text(64, y + 16, "按排期提醒 · 临时改期以官方信息为准", 18, "muted")
 
     def save(self, output: Path) -> Path:
         output = Path(output)

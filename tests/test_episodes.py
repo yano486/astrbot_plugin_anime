@@ -92,6 +92,33 @@ class EpisodeTests(unittest.TestCase):
 
         self.assertEqual(episode_for_airing(item, schedule, airing).number, 2)
 
+    def test_episode_label_includes_a_confirmed_total_and_omits_an_unreliable_total(self) -> None:
+        item = AnimeItem(
+            key="bangumi:3",
+            title="Test",
+            item_type="tv",
+            episode_count=13,
+            episodes=[Episode(number=11)],
+        )
+        schedule = Schedule(2, 21, 25, "21:25", "yuc", start_date="2026-10-06")
+        airing = datetime(2026, 12, 15, 12, 25, tzinfo=ZoneInfo("UTC"))
+
+        self.assertEqual(episode_label(item, schedule=schedule, airing_at=airing), "第 11 / 13 集")
+
+        item.episode_count = None
+        self.assertEqual(episode_label(item, schedule=schedule, airing_at=airing), "第 11 集")
+
+        item.episode_count = 10
+        self.assertEqual(episode_label(item, schedule=schedule, airing_at=airing), "第 11 集")
+
+    def test_merge_discards_conflicting_episode_totals(self) -> None:
+        item = merge_records([
+            SourceRecord(source="acgsecrets", title="Test", bangumi_id=3, item_type="tv", episode_count=13),
+            SourceRecord(source="youranimes", title="Test", bangumi_id=3, item_type="tv", episode_count=12),
+        ])[0]
+
+        self.assertIsNone(item.episode_count)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,14 +8,75 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from astrbot_plugin_anime.core.models import AnimeItem
 from astrbot_plugin_anime.rendering.card_canvas import CardCanvas, font, lines
-from astrbot_plugin_anime.rendering.card_layouts import render_notice
+from astrbot_plugin_anime.rendering.card_layouts import item_tags, render_notice
 
 
 class NoticeLayoutTests(unittest.TestCase):
+    def test_badge_uses_balanced_padding_and_regular_24px_type(self):
+        canvas = CardCanvas(300, 160, "dark")
+        rectangles = []
+        text_styles = []
+        font_styles = []
+        real_rectangle = canvas.draw.rounded_rectangle
+
+        class SizedFont:
+            def __init__(self, size, bold):
+                self.size = size
+                self.bold = bold
+
+            def getlength(self, text):
+                return len(text) * 10
+
+        def fake_font(size, bold=False):
+            font_styles.append((size, bold))
+            return SizedFont(size, bold)
+
+        def draw_rectangle(box, *args, **kwargs):
+            rectangles.append((box, kwargs.get("radius")))
+            return real_rectangle(box, *args, **kwargs)
+
+        def draw_text(draw, xy, text, font=None, *args, **kwargs):
+            text_styles.append((text, font.size, font.bold))
+
+        with (
+            patch("astrbot_plugin_anime.rendering.card_canvas.font", side_effect=fake_font),
+            patch.object(canvas.draw, "rounded_rectangle", side_effect=draw_rectangle),
+            patch.object(ImageDraw.ImageDraw, "text", draw_text),
+        ):
+            canvas.badge(20, 30, "开播提醒", 24)
+
+        self.assertEqual(rectangles, [((4, 20, 76, 64), 22)])
+        self.assertEqual(text_styles, [("开播提醒", 24, False)])
+        self.assertEqual(font_styles, [(24, False), (24, False)])
+
+    def test_update_notice_uses_the_short_label_and_compact_badge(self):
+        item = AnimeItem(key="update", title="Update", title_cn="更新测试", item_type="tv")
+        calls = []
+        real_badge = CardCanvas.badge
+
+        def capture_badge(canvas, x, y, text, size=22):
+            calls.append((text, size))
+            return real_badge(canvas, x, y, text, size)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(CardCanvas, "badge", capture_badge):
+            render_notice(item, "update", Path(directory) / "update.png")
+
+        self.assertEqual(calls, [("动画更新", 24)])
+
+    def test_item_tags_deduplicate_the_type_without_losing_later_genres(self):
+        item = AnimeItem(
+            key="tags",
+            title="Tags",
+            item_type="tv",
+            genres=["TV", "后宫", "TV", "小说改"],
+        )
+
+        self.assertEqual(item_tags(item), "TV · 后宫 · 小说改")
+
     def test_short_notice_is_narrower_and_shorter_than_long_notice(self):
         short = AnimeItem(
             key="short", title="Short title", title_cn="学生会也有洞！", item_type="tv"
@@ -92,6 +153,42 @@ class NoticeLayoutTests(unittest.TestCase):
                         )
                     footer_top = bounds[-1][1]
                     self.assertLess(max(end for _, _, end in bounds[:-1]), footer_top)
+
+    def test_time_band_starts_close_to_the_wrapped_text_at_the_final_card_width(self):
+        item = AnimeItem(
+            key="long-notice",
+            title="目覚めたら最強装備と宇宙船持ちだったので、一戸建て目指して傭兵として自由に生きたい",
+            title_cn="一觉醒来就有了最强装备跟太空船 决定以自家独栋建筑为目标当佣兵自由过活",
+            item_type="tv",
+            genres=["后宫", "小说改"],
+        )
+        drawn = []
+        bands = []
+        real_text = CardCanvas.text
+        real_panel = CardCanvas.panel
+
+        def draw_text(canvas, x, y, text, size, color="ink", bold=False, width=None):
+            end = real_text(canvas, x, y, text, size, color, bold, width)
+            drawn.append((str(text), y, end))
+            return end
+
+        def draw_panel(canvas, box, fill="panel", radius=10):
+            if fill == "soft" and box[0] >= 300:
+                bands.append(box)
+            return real_panel(canvas, box, fill, radius)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(CardCanvas, "text", draw_text), patch.object(CardCanvas, "panel", draw_panel):
+            render_notice(
+                item,
+                "reminder",
+                Path(directory) / "long-notice.png",
+                occurrence=datetime(2026, 12, 10, 19, 30, tzinfo=ZoneInfo("Asia/Shanghai")),
+            )
+
+        tags_end = next(end for text, _, end in drawn if text == "TV · 后宫 · 小说改")
+        self.assertEqual(len(bands), 1)
+        self.assertGreaterEqual(bands[0][1], tags_end)
+        self.assertLessEqual(bands[0][1] - tags_end, 60)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,10 @@ TABLE_RIGHT = TABLE_WIDTH - TABLE_MARGIN
 TITLE_X = 196
 TIME_X = 756
 TIME_VALUE_RIGHT = TABLE_RIGHT
-TITLE_WIDTH = TIME_X - TITLE_X - 28
+TITLE_WIDTH = 520
+TITLE_SIZE = 38
+EPISODE_SIZE = 24
+DETAIL_SIZE = 28
 
 
 def _date(row, zone):
@@ -37,9 +40,8 @@ def _time_parts(row):
     beijing = row.at.astimezone(BJ)
     japan = row.at.astimezone(JST)
     shift = "次日" if japan.date() > beijing.date() else "前日" if japan.date() < beijing.date() else ""
-    japan_label = f"日本时间 · {shift}" if shift else "日本时间"
-    japan_value = f"{japan:%H:%M}"
-    return (("北京时间", beijing.strftime("%H:%M")), (japan_label, japan_value))
+    japan_value = f"{shift} {japan:%H:%M}" if shift else f"{japan:%H:%M}"
+    return (("北京时间", beijing.strftime("%H:%M")), ("日本时间", japan_value))
 
 
 def _episode(row, airing_date):
@@ -55,23 +57,26 @@ def _row_detail(row) -> str:
     return " · ".join(value for value in (_type_label(row.item), original) if value)
 
 
-def _right_text(canvas, y, text, size, color="ink", bold=False):
+def _right_text(canvas, y, text, size, color="ink", bold=False, minimum_x=TIME_X):
     text_width = int(font(size, bold).getlength(str(text)))
-    canvas.text(TIME_VALUE_RIGHT - text_width, y, text, size, color, bold, width=text_width + 1)
+    x = max(TIME_VALUE_RIGHT - text_width, minimum_x)
+    canvas.text(x, y, text, size, color, bold, width=text_width + 1)
+
+
+def _row_content_height(row, episode):
+    title = row.item.title_cn or row.item.title
+    detail = _row_detail(row)
+    height = text_height(title, TITLE_WIDTH, TITLE_SIZE)
+    if episode:
+        height += 2 + text_height(episode, TITLE_WIDTH, EPISODE_SIZE, True)
+    if detail:
+        height += (10 if episode else 2) + text_height(detail, TITLE_WIDTH, DETAIL_SIZE)
+    return height
 
 
 def _row_height(row, episode):
-    if row.schedule is None:
-        title_height = text_height(row.item.title_cn or row.item.title, TITLE_WIDTH, 38, True)
-        detail = _row_detail(row)
-        detail_height = text_height(detail, TITLE_WIDTH, 26) if detail else 0
-        episode_height = text_height(episode, TITLE_WIDTH, 24, True) if episode else 0
-        return max(190, title_height + episode_height + detail_height + 52)
-    title_height = text_height(row.item.title_cn or row.item.title, TITLE_WIDTH, 38, True)
-    detail = _row_detail(row)
-    detail_height = text_height(detail, TITLE_WIDTH, 26) if detail else 0
-    episode_height = text_height(episode, TITLE_WIDTH, 24, True) if episode else 0
-    return max(174, title_height + episode_height + detail_height + 52)
+    minimum_height = 190 if row.schedule is None else 174
+    return max(minimum_height, _row_content_height(row, episode) + 52)
 
 
 def _draw_row(canvas, row, top, height, covers, zone, episode):
@@ -80,37 +85,32 @@ def _draw_row(canvas, row, top, height, covers, zone, episode):
 
     title = row.item.title_cn or row.item.title
     detail = _row_detail(row)
-    content_height = text_height(title, TITLE_WIDTH, 38, True)
-    content_height += text_height(episode, TITLE_WIDTH, 24, True) if episode else 0
-    content_height += text_height(detail, TITLE_WIDTH, 26) if detail else 0
-    content_height += 10 if episode and detail else 0
+    content_height = _row_content_height(row, episode)
     cursor = top + max(20, (height - content_height) // 2)
-    cursor = canvas.text(TITLE_X, cursor, title, 38, "ink", True, width=TITLE_WIDTH)
+    cursor = canvas.text(TITLE_X, cursor, title, TITLE_SIZE, "ink", width=TITLE_WIDTH)
     if episode:
-        cursor = canvas.text(TITLE_X, cursor + 2, episode, 24, "accent", True, width=TITLE_WIDTH)
+        cursor = canvas.text(TITLE_X, cursor + 2, episode, EPISODE_SIZE, "accent", True, width=TITLE_WIDTH)
     if detail:
-        canvas.text(TITLE_X, cursor + (10 if episode else 2), detail, 26, "muted", width=TITLE_WIDTH)
+        canvas.text(TITLE_X, cursor + (10 if episode else 2), detail, DETAIL_SIZE, "muted", width=TITLE_WIDTH)
 
     time_parts = _time_parts(row)
-    if row.schedule is None:
-        time_top = top + (height - 150) // 2
-        for index, (label, value) in enumerate(time_parts):
-            offset = index * 78
-            canvas.text(TIME_X, time_top + offset, label, 24, "muted", True, width=TIME_VALUE_RIGHT - TIME_X)
-            _right_text(canvas, time_top + offset + 36, value, 28, "ink", True)
-        return
-    if len(time_parts) == 1:
-        label, value = time_parts[0]
-        row_y = top + (height - 56) // 2
-        canvas.text(TIME_X, row_y, label, 25, "muted", True, width=TIME_VALUE_RIGHT - TIME_X)
-        _right_text(canvas, row_y + 36, value, 30, "ink", True)
+    if row.schedule is not None:
+        time_top = top + (height - 104) // 2
+        placements = ((12, 0, 42, "accent"), (74, 73, 28, "muted"))
+        for (label, value), (label_offset, value_offset, value_size, value_color) in zip(time_parts, placements):
+            canvas.text(TIME_X, time_top + label_offset, label, 26, "muted", width=150)
+            min_value_x = TIME_X + int(font(26).getlength(label)) + 16
+            _right_text(canvas, time_top + value_offset, value, value_size, value_color, minimum_x=min_value_x)
         return
 
-    time_top = top + (height - 132) // 2
+    date_row_gap = 46
+    time_top = top + (height - date_row_gap * len(time_parts)) // 2
     for index, (label, value) in enumerate(time_parts):
-        row_top = time_top + index * 70
-        canvas.text(TIME_X, row_top, label, 24, "muted", True, width=TIME_VALUE_RIGHT - TIME_X)
-        _right_text(canvas, row_top + 30, value, 34 if index == 0 else 28, "accent" if index == 0 else "ink", True)
+        row_y = time_top + index * date_row_gap
+        label_size = 22
+        canvas.text(TIME_X, row_y, label, label_size, "muted", width=150)
+        min_value_x = TIME_X + int(font(label_size).getlength(label)) + 16
+        _right_text(canvas, row_y, value, 22, "ink", minimum_x=min_value_x)
 
 
 def render_swimlane(title, rows, output, timezone, *, theme="dark", covers=None, weekly=False, card_style="info"):
@@ -125,21 +125,23 @@ def render_swimlane(title, rows, output, timezone, *, theme="dark", covers=None,
         monday -= timedelta(days=monday.isoweekday() - 1)
         grouped = {monday + timedelta(days=index): grouped.get(monday + timedelta(days=index), []) for index in range(7)}
 
-    caption = "北京时间 / 日本时间" if rows else "暂无排期"
+    caption = "暂无排期"
     if grouped:
         first, last = min(grouped), max(grouped)
         caption = first.strftime("%Y.%m.%d")
         if first != last:
             caption += " — " + last.strftime("%m.%d")
-        caption += " · 北京时间 / 日本时间"
+        else:
+            caption += " · 周" + WEEKDAYS[first.isoweekday() - 1]
     _, divider_y = header_layout(title, caption, TABLE_WIDTH)
-    content_top = divider_y + 24
+    content_top = divider_y + 16
 
     plan = []
     cursor = content_top
     for day, entries in grouped.items():
         group_top = cursor
-        cursor += 62
+        if weekly:
+            cursor += 56
         rows_for_day = []
         for row in entries:
             episode = _episode(row, _date(row, zone))
@@ -147,9 +149,9 @@ def render_swimlane(title, rows, output, timezone, *, theme="dark", covers=None,
             rows_for_day.append((row, cursor, height, episode))
             cursor += height
         if not entries:
-            cursor += 72
+            cursor = group_top + 76
         plan.append((day, entries, group_top, rows_for_day))
-        cursor += 20
+        cursor += 12
     if not plan:
         cursor += 120
     footer_y = cursor + 12
@@ -159,14 +161,15 @@ def render_swimlane(title, rows, output, timezone, *, theme="dark", covers=None,
     canvas.panel((24, 24, TABLE_WIDTH - 24, height - 24), radius=28)
     canvas.header(title, caption, len(rows))
     for day, entries, group_top, day_rows in plan:
+        empty_label_x = TITLE_X
         if weekly:
             day_label = "周" + WEEKDAYS[day.isoweekday() - 1]
-            canvas.text(TABLE_MARGIN, group_top + 15, day_label, 30, "accent", True, width=150)
-            canvas.text(TABLE_MARGIN, group_top + 51, day.strftime("%m.%d"), 20, "muted", width=150)
-        elif entries:
-            canvas.text(TABLE_MARGIN, group_top + 20, f"{len(entries)} 部", 18, "muted", width=100)
+            day_label += "  " + day.strftime("%m.%d")
+            canvas.text(TABLE_MARGIN, group_top + 10, day_label, 26, "accent", width=210)
+            if not entries:
+                empty_label_x = int(TABLE_MARGIN + font(26).getlength(day_label) + 24)
         if not entries:
-            canvas.text(TITLE_X, group_top + 22, "暂无订阅排期", 26, "muted", width=TITLE_WIDTH)
+            canvas.text(empty_label_x, group_top + 10, "暂无订阅排期", 22, "muted", width=TABLE_RIGHT - empty_label_x)
             continue
         for row, row_top, row_height, episode in day_rows:
             _draw_row(canvas, row, row_top, row_height, covers, zone, episode)

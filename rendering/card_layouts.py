@@ -9,6 +9,12 @@ from .swimlane import render_swimlane
 
 CARD_STYLES = {"info", "poster", "compact"}
 WEEKDAYS = "一二三四五六日"
+TITLE_SIZE = 50
+ORIGINAL_SIZE = 28
+EPISODE_SIZE = 24
+TAGS_SIZE = 26
+TIME_LABEL_SIZE = 24
+TIME_VALUE_SIZE = 46
 
 
 def validate_style(style: str):
@@ -22,7 +28,18 @@ def item_title(item):
 
 def item_tags(item):
     types = {"tv": "TV", "web": "WEB", "ova": "OVA", "movie": "剧场版", "unknown": "动画"}
-    return " · ".join([types.get(item.item_type, "动画"), *item.genres[:3]])
+    type_label = types.get(item.item_type, "动画")
+    seen = {type_label.casefold()}
+    genres = []
+    for genre in item.genres:
+        value = str(genre).strip()
+        if not value or value.casefold() in seen:
+            continue
+        seen.add(value.casefold())
+        genres.append(value)
+        if len(genres) == 3:
+            break
+    return " · ".join([type_label, *genres])
 
 
 def _episode_text(item, schedule=None, occurrence=None):
@@ -52,8 +69,8 @@ def _time_rows(item, occurrence, zone):
         shift = "次日" if japan.date() > beijing.date() else "前日" if japan.date() < beijing.date() else ""
         secondary_label = f"日本时间 · {shift}" if shift else "日本时间"
         return [
-            ("北京时间", f"{beijing:%m.%d} 周{WEEKDAYS[beijing.isoweekday() - 1]} {beijing:%H:%M}"),
-            (secondary_label, f"{japan:%m.%d %H:%M}"),
+            ("北京时间", f"{beijing:%H:%M}"),
+            (secondary_label, f"{japan:%H:%M}"),
         ]
     if item.schedules:
         schedule = item.schedules[0]
@@ -68,20 +85,41 @@ def _time_rows(item, occurrence, zone):
 
 def _draw_time_band(canvas, x, top, width, rows, *, height):
     canvas.panel((x, top, x + width, top + height), "soft", 22)
-    cursor = top + 18
-    for index, (label, value) in enumerate(rows):
-        canvas.text(x + 24, cursor, label, 19, "muted", True, width=width - 48)
-        if value:
+    if len(rows) == 2:
+        row_height = height // len(rows)
+        canvas.draw.line((x + 22, top + row_height, x + width - 22, top + row_height), fill=canvas.colors["line"])
+        for index, (label, value) in enumerate(rows):
+            row_top = top + index * row_height
+            value_width = int(font(TIME_VALUE_SIZE, True).getlength(value)) + 1
+            value_x = x + width - 24 - value_width
+            label_x = x + 24
+            label_width = value_x - label_x - 16
+            label_y = row_top + (row_height - TIME_LABEL_SIZE - 9) // 2
+            value_y = row_top + (row_height - TIME_VALUE_SIZE - 9) // 2
             canvas.text(
-                x + 22,
-                cursor + 28,
-                value,
-                28 if index else 30,
-                "ink" if index else "accent",
+                label_x,
+                label_y,
+                label,
+                TIME_LABEL_SIZE,
+                "muted",
                 True,
-                width=width - 44,
+                width=label_width,
             )
-        cursor += 73
+            canvas.text(
+                value_x,
+                value_y,
+                value,
+                TIME_VALUE_SIZE,
+                "accent" if index == 0 else "ink",
+                True,
+                width=value_width,
+            )
+        return
+
+    label, value = rows[0]
+    canvas.text(x + 24, top + 16, label, 19, "muted", True, width=width - 48)
+    if value:
+        canvas.text(x + 22, top + 47, value, 30, "accent", True, width=width - 44)
 
 
 def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="info", card_theme="dark", covers=None, occurrence=None, schedule=None, reminder_label=None):
@@ -89,7 +127,7 @@ def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="i
     if mode not in {"reminder", "update"}:
         raise ValueError("mode must be reminder or update")
     covers = covers or {}
-    label = reminder_label or ("动画开播提醒" if mode == "reminder" else "动画更新卡片")
+    label = reminder_label or ("动画开播提醒" if mode == "reminder" else "动画更新")
     zone = ZoneInfo(timezone)
     episode = _episode_text(item, schedule, occurrence)
     time_rows = _time_rows(item, occurrence, zone)
@@ -99,53 +137,70 @@ def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="i
         "compact": (680, 220, 330, 300),
     }[card_style]
     card_width = base_width
-    text_width = card_width - text_x - 64
     original = item.title if item.title != item_title(item) else ""
-    title_height = text_height(item_title(item), text_width, 42, True)
-    original_height = text_height(original, text_width, 22) if original else 0
-    episode_height = text_height(episode, text_width, 24, True) if episode else 0
     tags = item_tags(item)
     natural_width = max(
         font(size, bold).getlength(line)
         for text, size, bold in (
-            (item_title(item), 42, True),
-            (original, 22, False),
-            (episode, 24, True),
-            (tags, 20, False),
-            *[(label, 19, True) for label, _ in time_rows],
-            *[(value, 30, True) for _, value in time_rows],
+            (item_title(item), TITLE_SIZE, True),
+            (original, ORIGINAL_SIZE, False),
+            (episode, EPISODE_SIZE, True),
+            (tags, TAGS_SIZE, False),
+            *[(label, TIME_LABEL_SIZE, True) for label, _ in time_rows],
+            *[(value, TIME_VALUE_SIZE, True) for _, value in time_rows],
         )
         for line in str(text).split("\n")
     )
-    card_width = min(1200, max(base_width, int(text_x + natural_width + 128)))
+    time_band_width = 0
+    if len(time_rows) == 2:
+        widest_row = max(
+            font(TIME_LABEL_SIZE, True).getlength(label) + font(TIME_VALUE_SIZE, True).getlength(value)
+            for label, value in time_rows
+        )
+        time_band_width = int(widest_row + 64)
+    card_width = min(1200, max(base_width, int(text_x + natural_width + 128), text_x + time_band_width + 64))
     right = card_width - 64
     text_width = right - text_x
-    tags_height = text_height(tags, text_width, 20)
-    time_height = 104 if len(time_rows) == 1 else 174
+    title_height = text_height(item_title(item), text_width, TITLE_SIZE, True)
+    original_height = text_height(original, text_width, ORIGINAL_SIZE) if original else 0
+    episode_height = text_height(episode, text_width, EPISODE_SIZE, True) if episode else 0
+    tags_height = text_height(tags, text_width, TAGS_SIZE)
+    time_height = 104 if len(time_rows) == 1 else 164
     content_top = 158
-    time_top = content_top + title_height + original_height + episode_height + tags_height + 58
+    text_bottom = content_top + title_height
+    if original:
+        text_bottom += 7 + original_height
+    if episode:
+        text_bottom += 9 + episode_height
+    text_bottom += 12 + tags_height
+    time_top = max(380, text_bottom + 28)
     body_bottom = max(time_top + time_height, 154 + cover_height)
     footer = "按排期提醒 · 临时改期以官方信息为准"
-    footer_height = text_height(footer, right - 128, 16)
-    height = body_bottom + footer_height + 94
+    footer_y = body_bottom + 28
+    footer_height = text_height(footer, right - 128, 23)
+    height = footer_y + 23 + footer_height + 36
     cover_y = 154 + (body_bottom - 154 - cover_height) // 2
     canvas = CardCanvas(card_width, height, card_theme)
-    canvas.panel((24, 24, card_width - 24, height - 24), radius=28)
-    canvas.badge(64, 60, label, 22)
+    canvas.panel((24, 24, card_width - 24, height - 24), radius=34)
+    canvas.badge(64, 60, label, 24)
     if occurrence:
-        canvas.text(right - 180, 70, occurrence.astimezone(zone).strftime("%Y.%m.%d"), 20, "muted", width=180)
+        local_occurrence = occurrence.astimezone(zone)
+        date_label = f"{local_occurrence:%Y.%m.%d} · 周{WEEKDAYS[local_occurrence.isoweekday() - 1]}"
+        date_width = int(font(27).getlength(date_label)) + 1
+        canvas.text(right - date_width, 70, date_label, 27, "muted", width=date_width)
     elif item.release_date:
-        canvas.text(right - 180, 70, item.release_date[:10].replace("-", "."), 20, "muted", width=180)
+        date_label = item.release_date[:10].replace("-", ".")
+        date_width = int(font(27).getlength(date_label)) + 1
+        canvas.text(right - date_width, 70, date_label, 27, "muted", width=date_width)
     canvas.cover(covers.get(item.key), (64, cover_y, cover_width, cover_height))
     cursor = content_top
-    cursor = canvas.text(text_x, cursor, item_title(item), 42, "ink", True, width=text_width)
+    cursor = canvas.text(text_x, cursor, item_title(item), TITLE_SIZE, "ink", True, width=text_width)
     if original:
-        cursor = canvas.text(text_x, cursor + 7, original, 22, "muted", width=text_width)
+        cursor = canvas.text(text_x, cursor + 7, original, ORIGINAL_SIZE, "muted", width=text_width)
     if episode:
-        cursor = canvas.text(text_x, cursor + 9, episode, 24, "accent", True, width=text_width)
-    cursor = canvas.text(text_x, cursor + 12, tags, 20, "muted", width=text_width)
+        cursor = canvas.text(text_x, cursor + 9, episode, EPISODE_SIZE, "accent", True, width=text_width)
+    cursor = canvas.text(text_x, cursor + 12, tags, TAGS_SIZE, "muted", width=text_width)
     _draw_time_band(canvas, text_x, time_top, text_width, time_rows, height=time_height)
-    footer_y = body_bottom + 28
     canvas.draw.line((64, footer_y, right, footer_y), fill=canvas.colors["line"])
-    canvas.text(64, footer_y + 22, footer, 16, "muted", width=right - 128)
+    canvas.text(64, footer_y + 23, footer, 23, "muted", width=right - 128)
     return canvas.save(output)

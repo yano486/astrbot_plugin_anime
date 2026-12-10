@@ -13,10 +13,11 @@ astrbot_plugin_anime/
   core/                数据模型、存储、时间换算、来源合并与日志
   rendering/           消息模板、文字格式、提醒卡片与番组表绘制
   services/            番组刷新、封面缓存、提醒与每日/每周推送调度
-  web/                 AstrBot 内嵌接口与独立 WebUI 服务
+  web/                 AstrBot 内嵌接口、独立 WebUI 服务与页面资源服务
   sources/             Bangumi、bgmlist 和 YUC 数据解析
-  views/               管理页、登录页及其脚本和样式
-  tests/               Python 与 Node.js 回归测试
+  views/               管理页与登录页
+    management/        管理页 HTML、样式、交互逻辑、控件和 API 适配层
+  tests/               Python、Node.js 回归测试及管理页布局检查
   docs/                设计与实现记录，供维护时参考
 ```
 
@@ -27,6 +28,8 @@ astrbot_plugin_anime/
 - 单部动画卡片在 `rendering/card_layouts.py`，每日/每周番组表在 `rendering/swimlane.py`，共用绘图方法在 `rendering/card_canvas.py`，封面缓存位于 `services/covers.py`。
 - 订阅状态检查在 `core/subscriptions.py`，未订阅、未选作品等提示在 `rendering/templates.py`。
 - 管理页设置的存储与校验分别在 `core/store.py`、`web/api.py`。
+- 管理页页面结构在 `views/management/index.html`，整体与页面样式在 `style.css`，业务数据加载、渲染及页面切换在 `app.js`；可访问下拉框和日期控件在 `controls.js`，AstrBot 内嵌页 API 适配在 `bridge.js`。
+- 独立 WebUI 的页面、静态资源、登录会话和 API 路由服务在 `web/server.py`；业务 API 路由与处理在 `web/api.py`。
 - 各来源的请求和解析在 `sources/`，刷新与旧数据保留逻辑在 `services/refresh.py`。
 - 每日、每周番组表的定时发送在 `services/table_scheduler.py`。
 
@@ -45,6 +48,8 @@ Windows PowerShell 中先设置 `$env:PYTHONPATH = ".."`，再运行同一条 Py
 ```sh
 node --test tests/test_login.mjs tests/test_management.mjs
 ```
+
+管理页结构与响应式布局检查位于 `tests/management_layout_checks.cjs`，浏览器测试入口为 `tests/test_catalog_layout.cjs`。
 
 安装了 Playwright 时，还可以运行真实浏览器布局与交互检查：
 

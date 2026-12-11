@@ -29,7 +29,7 @@ from .core.time_utils import BJ, JST
 plugin_logger = get_plugin_logger()
 
 
-PLUGIN_VERSION = "0.3.27"
+PLUGIN_VERSION = "0.3.28"
 
 
 @register("astrbot_plugin_anime", "486", "日本动画订阅管理、双时区排期与逐集提醒", PLUGIN_VERSION)
@@ -201,6 +201,11 @@ class AnimePlugin(Star):
             retired_sources.intersection(item.sources)
             or len(item.schedules) > 1
             or item.data_status == "conflict"
+            or (
+                item.item_type in {"tv", "web"}
+                and item.bangumi_id is not None
+                and (not item.episodes or not isinstance(item.episode_count, int) or item.episode_count < 1)
+            )
             for item in self.store.get_items()
         )
 

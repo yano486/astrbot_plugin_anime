@@ -6,7 +6,7 @@ from typing import Any
 
 from ..core.models import Subscription
 from ..core.subscriptions import push_subscription_notice
-from ..core.time_utils import BJ
+from ..core.time_utils import BJ, next_schedule_occurrence
 from ..rendering.templates import render_template, template_definitions, validate_message_templates
 
 SCHEDULE_SOURCES = {"earliest", "yuc", "bgmlist", "bangumi"}
@@ -344,7 +344,18 @@ class AnimeWebAPI:
                             item = next((value for value in items if value.item_type in ("tv", "web") and value.schedules), None)
                         if item is None:
                             return 400, {"error": "未添加动画推送，请选择该目标可用的订阅动画"}
-                        await self.plugin._deliver_card(target_id, item, "reminder" if kind == "reminder_card" else "update")
+                        schedule = None
+                        occurrence = None
+                        if item.item_type not in {"movie", "ova"} and item.schedules:
+                            schedule = item.schedules[0]
+                            occurrence = next_schedule_occurrence(datetime.now(BJ), schedule)
+                        await self.plugin._deliver_card(
+                            target_id,
+                            item,
+                            "reminder" if kind == "reminder_card" else "update",
+                            schedule=schedule,
+                            occurrence=occurrence,
+                        )
                     elif kind in {"daily_table", "weekly_table"}:
                         table_scheduler = getattr(self.plugin, "table_scheduler", None)
                         if table_scheduler is None:

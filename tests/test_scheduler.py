@@ -4,10 +4,16 @@ import asyncio
 from datetime import datetime
 import io
 import logging
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from PIL import ImageDraw
+
 from astrbot_plugin_anime.core.models import AnimeItem, Schedule, Subscription, Target
+from astrbot_plugin_anime.rendering.push_tables import render_notification_card
 from astrbot_plugin_anime.services import scheduler as scheduler_module
 from astrbot_plugin_anime.services.scheduler import ReminderScheduler
 
@@ -35,6 +41,55 @@ class FakeStore:
 
 
 class SchedulerTests(unittest.TestCase):
+    def test_scheduled_card_renders_episode_without_matching_bangumi_chapter(self):
+        schedule = Schedule(
+            weekday=2,
+            hour=22,
+            minute=0,
+            raw_time="22:00",
+            source="fixture",
+            start_date="2026-10-06",
+        )
+        item = AnimeItem(
+            key="bangumi:card-episode",
+            title="Card episode",
+            title_cn="卡片集数回归",
+            item_type="tv",
+            episode_count=13,
+            schedules=[schedule],
+        )
+        store = FakeStore(item, Subscription("group:card-episode", item.key, lead_minutes=15))
+        store.get_preferences = lambda: {"push_mode": "card"}
+        drawn = []
+        real_text = ImageDraw.ImageDraw.text
+
+        def capture_text(draw, xy, text, *args, **kwargs):
+            drawn.append(str(text))
+            return real_text(draw, xy, text, *args, **kwargs)
+
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "scheduled-reminder.png"
+
+                async def deliver_card(_target, card_item, mode, **options):
+                    with patch.object(ImageDraw.ImageDraw, "text", capture_text):
+                        render_notification_card(
+                            card_item,
+                            mode,
+                            output,
+                            "Asia/Shanghai",
+                            **options,
+                        )
+                    return True
+
+                scheduler = ReminderScheduler(store, lambda *_: asyncio.sleep(0), deliver_card=deliver_card)
+                now = datetime(2026, 12, 15, 20, 45, tzinfo=ZoneInfo("Asia/Shanghai"))
+                self.assertEqual(await scheduler.check_once(now), 1)
+                return output.is_file()
+
+        self.assertTrue(asyncio.run(run()))
+        self.assertIn("第 11 / 13 集", drawn)
+
     def test_card_mode_delivers_occurrence_and_lead_label_without_text_message(self):
         item = AnimeItem(key="card", title="动画", item_type="tv", schedules=[Schedule(2, 22, 0, "22:00", "fixture")])
         store = FakeStore(item, Subscription("group:card", "card", lead_minutes=15))

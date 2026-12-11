@@ -72,6 +72,7 @@ class RefreshService:
                     continue
                 if not current.episodes and old.episodes:
                     current.episodes = list(old.episodes)
+                    current.episode_count = old.episode_count
                 for schedule in old.schedules:
                     if schedule.source in failed_sources and not any(
                         existing.source == schedule.source

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from astrbot_plugin_anime.core.models import AnimeItem, Schedule, Subscription, Target
+from astrbot_plugin_anime.core.models import AnimeItem, Episode, Schedule, Subscription, Target
 from astrbot_plugin_anime.core.store import JsonStore
 from astrbot_plugin_anime.web.api import AnimeWebAPI
 
@@ -25,7 +25,7 @@ class WebApiIntegrationTests(unittest.IsolatedAsyncioTestCase):
             sent = []
 
             class Plugin:
-                async def _deliver_card(self, target, item, mode):
+                async def _deliver_card(self, target, item, mode, **_options):
                     sent.append((target, item.key, mode))
 
             plugin = Plugin()
@@ -306,7 +306,9 @@ class WebApiIntegrationTests(unittest.IsolatedAsyncioTestCase):
             store = JsonStore(Path(directory) / "state.json")
             tv = AnimeItem(
                 "tv:1", "TV", season="2026-10", item_type="tv", region="jp",
-                schedules=[Schedule(3, 23, 0, "23:00", "yuc")],
+                schedules=[Schedule(3, 23, 0, "23:00", "yuc", start_date="2026-10-07")],
+                episode_count=13,
+                episodes=[Episode(number) for number in range(1, 14)],
             )
             movie = AnimeItem("movie:1", "Movie", item_type="movie", region="jp", release_date="2027-04-10")
             store.set_items([tv])
@@ -331,8 +333,8 @@ class WebApiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.messages.append((target, message))
                     return True
 
-                async def _deliver_card(self, target, item, mode):
-                    self.cards.append((target, item.key, mode))
+                async def _deliver_card(self, target, item, mode, **options):
+                    self.cards.append((target, item, mode, options))
                     return True
 
                 class TableScheduler:
@@ -388,7 +390,16 @@ class WebApiIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 })
                 self.assertEqual(status, 200)
                 self.assertTrue(body["sent"])
-                self.assertEqual(plugin.cards[-1], ("group:1", "tv:1", expected_mode))
+                card = plugin.cards[-1]
+                self.assertEqual((card[0], card[1].key, card[2]), ("group:1", "tv:1", expected_mode))
+                self.assertEqual(card[3]["schedule"], card[1].schedules[0])
+                self.assertIsNotNone(card[3]["occurrence"])
+                from astrbot_plugin_anime.core.episodes import episode_label
+                self.assertIn("/ 13 集", episode_label(
+                    card[1],
+                    schedule=card[3]["schedule"],
+                    airing_at=card[3]["occurrence"],
+                ))
 
             for kind, table_kind in (("daily_table", "daily"), ("weekly_table", "weekly")):
                 status, body = await api.execute("test-push", "POST", {}, {

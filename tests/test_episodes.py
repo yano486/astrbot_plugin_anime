@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -111,6 +112,21 @@ class EpisodeTests(unittest.TestCase):
         item.episode_count = 10
         self.assertEqual(episode_label(item, schedule=schedule, airing_at=airing), "第 11 集")
 
+    def test_episode_number_comes_from_plugin_schedule_even_without_bangumi_chapters(self) -> None:
+        schedule = Schedule(2, 21, 25, "21:25", "yuc", start_date="2026-10-06")
+        airing = datetime(2026, 12, 15, 12, 25, tzinfo=ZoneInfo("UTC"))
+        item = AnimeItem(
+            key="bangumi:4",
+            title="Test",
+            item_type="tv",
+            episode_count=13,
+        )
+
+        self.assertEqual(episode_label(item, schedule=schedule, airing_at=airing), "第 11 / 13 集")
+
+        item.episode_count = None
+        self.assertEqual(episode_label(item, schedule=schedule, airing_at=airing), "第 11 集")
+
     def test_merge_discards_conflicting_episode_totals(self) -> None:
         item = merge_records([
             SourceRecord(source="acgsecrets", title="Test", bangumi_id=3, item_type="tv", episode_count=13),
@@ -118,6 +134,88 @@ class EpisodeTests(unittest.TestCase):
         ])[0]
 
         self.assertIsNone(item.episode_count)
+
+    def test_bangumi_chapter_count_survives_conflicting_schedule_source_counts(self) -> None:
+        schedule = Schedule(2, 21, 25, "21:25", "yuc", start_date="2026-10-06")
+        item = merge_records([
+            SourceRecord(
+                source="bangumi",
+                title="Test",
+                bangumi_id=101,
+                item_type="tv",
+                episode_count=13,
+                episodes=[Episode(number) for number in range(1, 14)],
+            ),
+            SourceRecord(
+                source="acgsecrets",
+                title="Test",
+                bangumi_id=101,
+                item_type="tv",
+                episode_count=12,
+            ),
+            SourceRecord(
+                source="yuc",
+                title="Test",
+                bangumi_id=101,
+                item_type="tv",
+                schedules=[schedule],
+            ),
+        ])[0]
+        airing = datetime(2026, 12, 15, 12, 25, tzinfo=ZoneInfo("UTC"))
+
+        self.assertEqual(item.episode_count, 13)
+        self.assertEqual(episode_label(item, schedule=schedule, airing_at=airing), "第 11 / 13 集")
+
+    def test_bangumi_chapter_list_provides_episode_count_to_source_record(self) -> None:
+        from astrbot_plugin_anime.sources.bangumi import BangumiAdapter
+
+        class FixtureBangumiAdapter(BangumiAdapter):
+            async def fetch_episodes(self, subject_id: int) -> list[Episode]:
+                if subject_id != 101:
+                    raise AssertionError(f"unexpected subject id: {subject_id}")
+                return [Episode(number=1), Episode(number=2), Episode(number=11), Episode(number=13)]
+
+        record = SourceRecord(
+            source="bangumi",
+            title="Test",
+            bangumi_id=101,
+            item_type="tv",
+        )
+        asyncio.run(FixtureBangumiAdapter()._attach_episodes([record]))
+
+        self.assertEqual([episode.number for episode in record.episodes], [1, 2, 11, 13])
+        self.assertEqual(record.episode_count, 13)
+
+    def test_bangumi_episode_fetch_does_not_return_a_partial_chapter_list_as_complete(self) -> None:
+        from urllib.parse import parse_qs, urlsplit
+
+        from astrbot_plugin_anime.sources.bangumi import BangumiAdapter
+
+        class Response:
+            def __init__(self, status: int, payload: dict):
+                self.status = status
+                self.payload = payload
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return None
+
+            async def json(self):
+                return self.payload
+
+        class Session:
+            def get(self, url, **_kwargs):
+                offset = int(parse_qs(urlsplit(url).query)["offset"][0])
+                if offset == 0:
+                    return Response(200, {"data": [{"sort": 1}], "total": 101})
+                return Response(503, {})
+
+        adapter = BangumiAdapter(Session())
+
+        with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+            asyncio.run(adapter.fetch_episodes(101))
 
 
 if __name__ == "__main__":

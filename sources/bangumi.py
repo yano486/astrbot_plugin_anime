@@ -148,7 +148,7 @@ class BangumiAdapter(SourceAdapter):
             request_kwargs = {"proxy": self.proxy_url} if self.proxy_url else {}
             async with self.session.get(url, headers=self._headers(), **request_kwargs) as response:
                 if response.status != 200:
-                    return episodes
+                    raise RuntimeError(f"Bangumi episode request failed: HTTP {response.status}")
                 payload = await response.json()
             batch = parse_bangumi_episodes(payload)
             episodes.extend(batch)
@@ -176,6 +176,8 @@ class BangumiAdapter(SourceAdapter):
                     episodes = await self.fetch_episodes(subject_id)
                     for record in subject_records:
                         record.episodes = list(episodes)
+                        regular_numbers = [episode.number for episode in episodes if episode.number > 0]
+                        record.episode_count = max(regular_numbers, default=None)
                 except Exception as exc:
                     logger.warning("[anime] BGM 章节获取失败 subject=%s：%s", subject_id, exc)
 

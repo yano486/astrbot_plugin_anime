@@ -140,3 +140,36 @@ class RuntimeContractTests(unittest.IsolatedAsyncioTestCase):
             plugin.store.state["source_status"] = {name: {} for name in ("bangumi", "bgmlist", "yuc")}
             plugin.store.set_items([AnimeItem("old", "Old", sources=["acgsecrets", "yuc"])])
             self.assertTrue(plugin._season_catalog_needs_refresh())
+
+    def test_catalog_missing_bangumi_chapter_metadata_is_refreshed_after_upgrade(self):
+        from astrbot_plugin_anime.main import AnimePlugin
+        from astrbot_plugin_anime.core.models import AnimeItem
+
+        with tempfile.TemporaryDirectory() as directory:
+            plugin = object.__new__(AnimePlugin)
+            plugin.store = JsonStore(Path(directory) / "state.json")
+            plugin.store.state["season"] = plugin.current_season()
+            plugin.store.state["source_status"] = {name: {} for name in ("bangumi", "bgmlist", "yuc")}
+            plugin.store.state["schedule_source_mode"] = "earliest"
+            plugin.store.set_items([AnimeItem("tv:1", "TV", bangumi_id=1, item_type="tv")])
+
+            self.assertTrue(plugin._season_catalog_needs_refresh())
+
+    def test_catalog_with_bangumi_chapter_metadata_does_not_refresh_only_for_episode_data(self):
+        from astrbot_plugin_anime.main import AnimePlugin
+        from astrbot_plugin_anime.core.models import AnimeItem, Episode
+
+        with tempfile.TemporaryDirectory() as directory:
+            plugin = object.__new__(AnimePlugin)
+            plugin.store = JsonStore(Path(directory) / "state.json")
+            plugin.store.state["season"] = plugin.current_season()
+            plugin.store.state["source_status"] = {name: {} for name in ("bangumi", "bgmlist", "yuc")}
+            plugin.store.state["schedule_source_mode"] = "earliest"
+            plugin.store.set_items([
+                AnimeItem(
+                    "tv:1", "TV", bangumi_id=1, item_type="tv", episode_count=13,
+                    episodes=[Episode(1)],
+                )
+            ])
+
+            self.assertFalse(plugin._season_catalog_needs_refresh())

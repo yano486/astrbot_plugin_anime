@@ -127,6 +127,8 @@ def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="i
     if mode not in {"reminder", "update"}:
         raise ValueError("mode must be reminder or update")
     covers = covers or {}
+    if schedule is None and occurrence is not None and item.schedules:
+        schedule = item.schedules[0]
     label = reminder_label or ("动画开播提醒" if mode == "reminder" else "动画更新")
     zone = ZoneInfo(timezone)
     episode = _episode_text(item, schedule, occurrence)
@@ -157,7 +159,10 @@ def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="i
             font(TIME_LABEL_SIZE, True).getlength(label) + font(TIME_VALUE_SIZE, True).getlength(value)
             for label, value in time_rows
         )
-        time_band_width = int(widest_row + 64)
+        # The label column has another 16px gap after the left/right insets.
+        # Keep extra room for renderer/font metric differences so four-character
+        # timezone labels remain on one line beside weekday-bearing times.
+        time_band_width = int(widest_row + 80)
     card_width = min(1200, max(base_width, int(text_x + natural_width + 128), text_x + time_band_width + 64))
     right = card_width - 64
     text_width = right - text_x

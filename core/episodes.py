@@ -29,7 +29,19 @@ def episode_for_airing(
     airing_at: datetime | None,
 ) -> Episode | None:
     """Resolve an episode by plugin schedule ordinal, never by BGM airdate."""
-    if schedule is None or airing_at is None or item.item_type in {"movie", "ova"}:
+    number = _scheduled_episode_number(item, schedule, airing_at)
+    if number is None:
+        return None
+
+    return next((episode for episode in item.episodes if episode.number == number), None)
+
+
+def _scheduled_episode_number(
+    item: AnimeItem,
+    schedule: Schedule | None,
+    airing_at: datetime | None,
+) -> int | None:
+    if schedule is None or airing_at is None or item.item_type not in {"tv", "web"}:
         return None
     first = _first_scheduled_airing(schedule)
     if first is None or airing_at.tzinfo is None:
@@ -38,8 +50,7 @@ def episode_for_airing(
     elapsed_days = (airing_at.astimezone(first.tzinfo).date() - first.date()).days
     if elapsed_days < 0 or elapsed_days % interval:
         return None
-    occurrence = elapsed_days // interval + 1
-    return next((episode for episode in item.episodes if episode.number == occurrence), None)
+    return elapsed_days // interval + 1
 
 
 def episode_label(
@@ -54,10 +65,10 @@ def episode_label(
     # map to the catalogue ordinal.
     if schedule is None or airing_at is None:
         return ""
-    episode = episode_for_airing(item, schedule, airing_at)
-    if episode is None or episode.number <= 0:
+    number = _scheduled_episode_number(item, schedule, airing_at)
+    if number is None or number <= 0:
         return ""
     total = item.episode_count
-    if isinstance(total, int) and total >= episode.number > 0:
-        return f"第 {episode.number} / {total} 集"
-    return f"第 {episode.number} 集"
+    if isinstance(total, int) and total >= number > 0:
+        return f"第 {number} / {total} 集"
+    return f"第 {number} 集"

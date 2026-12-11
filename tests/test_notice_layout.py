@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw
 
-from astrbot_plugin_anime.core.models import AnimeItem
+from astrbot_plugin_anime.core.models import AnimeItem, Episode, Schedule
 from astrbot_plugin_anime.rendering.card_canvas import CardCanvas, font, lines
 from astrbot_plugin_anime.rendering.card_layouts import item_tags, render_notice
 
@@ -189,6 +189,66 @@ class NoticeLayoutTests(unittest.TestCase):
         self.assertEqual(len(bands), 1)
         self.assertGreaterEqual(bands[0][1], tags_end)
         self.assertLessEqual(bands[0][1] - tags_end, 60)
+
+    def test_schedule_time_labels_fit_on_one_line_for_short_notice(self):
+        item = AnimeItem(
+            key="short-schedule",
+            title="FX Senshi Kurumi",
+            title_cn="FX战士久留美",
+            item_type="tv",
+            schedules=[Schedule(4, 19, 30, "19:30", "fixture")],
+        )
+        captured = []
+        real_text = CardCanvas.text
+
+        def draw_text(canvas, x, y, text, size, color="ink", bold=False, width=None):
+            if text in {"北京时间", "日本时间"}:
+                captured.append((text, width, lines(text, width, size, bold), font(size, bold).getlength(text)))
+            return real_text(canvas, x, y, text, size, color, bold, width)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(CardCanvas, "text", draw_text):
+            render_notice(item, "reminder", Path(directory) / "short-schedule.png")
+
+        self.assertEqual({entry[0] for entry in captured}, {"北京时间", "日本时间"})
+        for text, width, wrapped, measured_width in captured:
+            with self.subTest(text=text):
+                self.assertEqual(wrapped, [text])
+                self.assertGreaterEqual(width - measured_width, 8)
+
+    def test_notice_preview_uses_the_item_schedule_for_episode_label(self):
+        schedule = Schedule(
+            weekday=2,
+            hour=21,
+            minute=25,
+            raw_time="21:25",
+            source="fixture",
+            start_date="2026-10-06",
+        )
+        item = AnimeItem(
+            key="preview-episode",
+            title="Preview Anime",
+            title_cn="预览动画",
+            item_type="tv",
+            episode_count=13,
+            episodes=[Episode(number) for number in range(1, 14)],
+            schedules=[schedule],
+        )
+        drawn = []
+        real_text = ImageDraw.ImageDraw.text
+
+        def draw_text(draw, xy, text, *args, **kwargs):
+            drawn.append(str(text))
+            return real_text(draw, xy, text, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
+            render_notice(
+                item,
+                "reminder",
+                Path(directory) / "preview.png",
+                occurrence=datetime(2026, 12, 15, 12, 25, tzinfo=ZoneInfo("UTC")),
+            )
+
+        self.assertIn("第 11 / 13 集", drawn)
 
 
 if __name__ == "__main__":

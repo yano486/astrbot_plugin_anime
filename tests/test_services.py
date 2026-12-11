@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from astrbot_plugin_anime.core.models import AnimeItem, SourceRecord, Schedule
+from astrbot_plugin_anime.core.models import AnimeItem, Episode, SourceRecord, Schedule
 from astrbot_plugin_anime.services.refresh import RefreshService
 from astrbot_plugin_anime.sources.base import SourceResult
 from astrbot_plugin_anime.core.store import JsonStore
@@ -92,6 +92,42 @@ class RefreshTests(unittest.TestCase):
             self.assertEqual(len(item.schedules), 1)
             self.assertEqual((item.schedules[0].hour, item.schedules[0].minute), (1, 30))
             self.assertIn("01:40", item.schedule_note)
+
+    def test_failed_source_preserves_episode_total_with_retained_chapters(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = JsonStore(Path(directory) / "state.json")
+            start_date = "2026-10-06"
+            old_schedule = Schedule(2, 21, 25, "21:25", "bangumi", start_date=start_date)
+            store.set_items([AnimeItem(
+                key="bangumi:88",
+                title="Test",
+                season="2026-10",
+                item_type="tv",
+                sources=["bangumi", "yuc"],
+                schedules=[old_schedule],
+                episode_count=13,
+                episodes=[Episode(number) for number in range(1, 14)],
+                data_status="ok",
+            )])
+            store.state["season"] = "2026-10"
+            refreshed_record = SourceRecord(
+                source="bangumi",
+                title="Test",
+                bangumi_id=88,
+                item_type="tv",
+                schedules=[old_schedule],
+            )
+            adapters = [
+                FakeAdapter(SourceResult("bangumi", [refreshed_record], status="error", error="temporary")),
+                FakeAdapter(SourceResult("bgmlist", status="empty")),
+                FakeAdapter(SourceResult("yuc", status="empty")),
+            ]
+
+            asyncio.run(RefreshService(None, store, adapters).refresh("2026-10"))
+
+            refreshed = store.get_items()[0]
+            self.assertEqual([episode.number for episode in refreshed.episodes], list(range(1, 14)))
+            self.assertEqual(refreshed.episode_count, 13)
 
     def test_refresh_applies_saved_single_source_preference(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

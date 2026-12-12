@@ -133,6 +133,19 @@ def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="i
     zone = ZoneInfo(timezone)
     episode = _episode_text(item, schedule, occurrence)
     time_rows = _time_rows(item, occurrence, zone)
+    date_label = None
+    if occurrence:
+        local_occurrence = occurrence.astimezone(zone)
+        date_label = f"{local_occurrence:%Y.%m.%d} · 周{WEEKDAYS[local_occurrence.isoweekday() - 1]}"
+    elif item.release_date:
+        date_label = item.release_date[:10].replace("-", ".")
+    date_width = int(font(27).getlength(date_label)) + 1 if date_label else 0
+    heading_center_y = 66
+    date_top = 46
+    header_bottom = heading_center_y + 16
+    if date_label:
+        header_bottom = max(header_bottom, date_top + text_height(date_label, date_width, 27))
+    content_top = header_bottom + 28
     base_width, cover_width, cover_height, text_x = {
         "info": (760, 276, 390, 380),
         "poster": (880, 320, 430, 428),
@@ -171,32 +184,24 @@ def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="i
     episode_height = text_height(episode, text_width, EPISODE_SIZE, True) if episode else 0
     tags_height = text_height(tags, text_width, TAGS_SIZE)
     time_height = 104 if len(time_rows) == 1 else 164
-    content_top = 158
     text_bottom = content_top + title_height
     if original:
         text_bottom += 7 + original_height
     if episode:
         text_bottom += 9 + episode_height
     text_bottom += 12 + tags_height
-    time_top = max(380, text_bottom + 28)
-    body_bottom = max(time_top + time_height, 154 + cover_height)
+    time_top = text_bottom + 28
+    body_bottom = max(time_top + time_height, content_top + cover_height)
     footer = "按排期提醒 · 临时改期以官方信息为准"
     footer_y = body_bottom + 28
     footer_height = text_height(footer, right - 128, 23)
     height = footer_y + 23 + footer_height + 36
-    cover_y = 154 + (body_bottom - 154 - cover_height) // 2
+    cover_y = content_top + (body_bottom - content_top - cover_height) // 2
     canvas = CardCanvas(card_width, height, card_theme)
     canvas.panel((24, 24, card_width - 24, height - 24), radius=34)
-    canvas.notice_heading(64, 90, label, mode)
-    if occurrence:
-        local_occurrence = occurrence.astimezone(zone)
-        date_label = f"{local_occurrence:%Y.%m.%d} · 周{WEEKDAYS[local_occurrence.isoweekday() - 1]}"
-        date_width = int(font(27).getlength(date_label)) + 1
-        canvas.text(right - date_width, 70, date_label, 27, "muted", width=date_width)
-    elif item.release_date:
-        date_label = item.release_date[:10].replace("-", ".")
-        date_width = int(font(27).getlength(date_label)) + 1
-        canvas.text(right - date_width, 70, date_label, 27, "muted", width=date_width)
+    canvas.notice_heading(64, heading_center_y, label, mode)
+    if date_label:
+        canvas.text(right - date_width, date_top, date_label, 27, "muted", width=date_width)
     canvas.cover(covers.get(item.key), (64, cover_y, cover_width, cover_height))
     cursor = content_top
     cursor = canvas.text(text_x, cursor, item_title(item), TITLE_SIZE, "ink", True, width=text_width)

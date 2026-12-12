@@ -9,6 +9,8 @@ from ..core.diagnostics import get_plugin_logger
 
 
 logger = get_plugin_logger()
+DRAW_SCALE = 4
+OUTPUT_SCALE = 2
 PALETTES = {
     "dark": {"bg": "#101b21", "panel": "#223746", "soft": "#29404f", "ink": "#eef5fa", "muted": "#afc3d0", "line": "#46606e", "accent": "#a1dee8"},
     "light": {"bg": "#e8f0f2", "panel": "#fbfdfd", "soft": "#f2f7f7", "ink": "#18343d", "muted": "#526e76", "line": "#b7ced2", "accent": "#2f7182"},
@@ -39,8 +41,13 @@ def lines(text: str, width: int, size: int, bold: bool = False) -> list[str]:
         line = ""
         for char in paragraph:
             if line and face.getlength(line + char) > width:
-                result.append(line.rstrip())
-                line = char.lstrip()
+                before, separator, after = (line + char).rpartition(" ")
+                if separator and before.strip():
+                    result.append(before.rstrip())
+                    line = after.lstrip()
+                else:
+                    result.append(line.rstrip())
+                    line = char.lstrip()
             else:
                 line += char
         result.append(line.rstrip())
@@ -68,6 +75,54 @@ def header_layout(title: str, caption: str, width: int) -> tuple[int, int]:
     return caption_y, divider_y
 
 
+def _scale_points(value, factor: int):
+    if isinstance(value, (tuple, list)):
+        return tuple(_scale_points(part, factor) for part in value)
+    return value * factor
+
+
+class _ScaledDraw:
+    """Draw with logical-pixel coordinates onto the supersampled image."""
+
+    def __init__(self, image: Image.Image, factor: int):
+        self._draw = ImageDraw.Draw(image)
+        self._factor = factor
+
+    def text(self, xy, text, *, font, **kwargs):
+        scaled_font = font.font_variant(size=round(font.size * self._factor))
+        if "stroke_width" in kwargs:
+            kwargs["stroke_width"] = round(kwargs["stroke_width"] * self._factor)
+        return self._draw.text(_scale_points(xy, self._factor), text, font=scaled_font, **kwargs)
+
+    def rounded_rectangle(self, box, radius=0, *, width=1, **kwargs):
+        return self._draw.rounded_rectangle(
+            _scale_points(box, self._factor),
+            radius=round(radius * self._factor),
+            width=round(width * self._factor),
+            **kwargs,
+        )
+
+    def polygon(self, points, *, width=1, **kwargs):
+        return self._draw.polygon(
+            _scale_points(points, self._factor), width=round(width * self._factor), **kwargs
+        )
+
+    def arc(self, box, start, end, *, width=1, **kwargs):
+        return self._draw.arc(
+            _scale_points(box, self._factor),
+            start,
+            end,
+            width=round(width * self._factor),
+            **kwargs,
+        )
+
+    def line(self, points, *, width=1, **kwargs):
+        scaled_width = round(width * self._factor)
+        return self._draw.line(
+            _scale_points(points, self._factor), width=scaled_width, **kwargs
+        )
+
+
 class CardCanvas:
     def __init__(self, width: int, height: int, theme: str):
         if theme not in PALETTES:
@@ -76,8 +131,13 @@ class CardCanvas:
             raise ValueError("番组内容过多，请缩小推送范围后再生成图片")
         self.colors = PALETTES[theme]
         self.width = width
-        self.image = Image.new("RGB", (width, max(height, 300)), self.colors["bg"])
-        self.draw = ImageDraw.Draw(self.image)
+        self.height = max(height, 300)
+        self.image = Image.new(
+            "RGB",
+            (width * DRAW_SCALE, self.height * DRAW_SCALE),
+            self.colors["bg"],
+        )
+        self.draw = _ScaledDraw(self.image, DRAW_SCALE)
 
     def text(self, x: int, y: int, text: str, size: int, color: str = "ink", bold: bool = False, width: int | None = None) -> int:
         wrapped = lines(text, width or self.width - x - 32, size, bold)
@@ -112,11 +172,19 @@ class CardCanvas:
         x, y, width, height = box
         if path is not None:
             try:
+                pixel_box = _scale_points(box, DRAW_SCALE)
+                pixel_x, pixel_y, pixel_width, pixel_height = pixel_box
                 with Image.open(path) as original:
-                    image = ImageOps.fit(original.convert("RGB"), (width, height), method=Image.Resampling.LANCZOS)
-                mask = Image.new("L", (width, height))
-                ImageDraw.Draw(mask).rounded_rectangle((0, 0, width, height), radius=6, fill=255)
-                self.image.paste(image, (x, y), mask)
+                    image = ImageOps.fit(
+                        original.convert("RGB"),
+                        (pixel_width, pixel_height),
+                        method=Image.Resampling.LANCZOS,
+                    )
+                mask = Image.new("L", (pixel_width, pixel_height))
+                ImageDraw.Draw(mask).rounded_rectangle(
+                    (0, 0, pixel_width, pixel_height), radius=6 * DRAW_SCALE, fill=255
+                )
+                self.image.paste(image, (pixel_x, pixel_y), mask)
                 return
             except (OSError, ValueError) as exc:
                 logger.warning("[anime] 封面读取失败，将显示占位：%s", exc)
@@ -142,5 +210,9 @@ class CardCanvas:
     def save(self, output: Path) -> Path:
         output = Path(output)
         output.parent.mkdir(parents=True, exist_ok=True)
-        self.image.save(output, format="PNG", optimize=True)
+        final = self.image.resize(
+            (self.width * OUTPUT_SCALE, self.height * OUTPUT_SCALE),
+            Image.Resampling.LANCZOS,
+        )
+        final.save(output, format="PNG", optimize=True)
         return output

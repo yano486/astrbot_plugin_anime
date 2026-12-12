@@ -47,7 +47,7 @@ class DarkCardRenderingTests(unittest.TestCase):
         real_text = ImageDraw.ImageDraw.text
 
         def draw_text(draw, xy, text, *args, **kwargs):
-            drawn.append((xy, str(text)))
+            drawn.append((tuple(value / 4 for value in xy), str(text)))
             return real_text(draw, xy, text, *args, **kwargs)
 
         with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, {module.__name__: module}), patch.object(ImageDraw.ImageDraw, "text", draw_text):
@@ -79,7 +79,7 @@ class DarkCardRenderingTests(unittest.TestCase):
         real_text = ImageDraw.ImageDraw.text
 
         def draw_text(draw, xy, text, *args, **kwargs):
-            drawn.append((xy, str(text)))
+            drawn.append((tuple(value / 4 for value in xy), str(text)))
             return real_text(draw, xy, text, *args, **kwargs)
 
         with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, {module.__name__: module}), patch.object(ImageDraw.ImageDraw, "text", draw_text):
@@ -160,7 +160,7 @@ class DarkCardRenderingTests(unittest.TestCase):
         real_text = ImageDraw.ImageDraw.text
 
         def draw_text(draw, xy, text, *args, **kwargs):
-            drawn.append((xy, str(text)))
+            drawn.append((tuple(value / 4 for value in xy), str(text)))
             return real_text(draw, xy, text, *args, **kwargs)
 
         occurrence = datetime(2026, 11, 11, 23, 30, tzinfo=ZoneInfo("Asia/Shanghai"))
@@ -181,7 +181,7 @@ class DarkCardRenderingTests(unittest.TestCase):
         real_text = ImageDraw.ImageDraw.text
 
         def draw_text(draw, xy, text, *args, **kwargs):
-            drawn.append((xy, str(text)))
+            drawn.append((tuple(value / 4 for value in xy), str(text)))
             return real_text(draw, xy, text, *args, **kwargs)
 
         occurrence = datetime(2026, 11, 11, 23, 30, tzinfo=ZoneInfo("Asia/Shanghai"))
@@ -208,7 +208,7 @@ class DarkCardRenderingTests(unittest.TestCase):
         real_text = ImageDraw.ImageDraw.text
 
         def draw_text(draw, xy, text, *args, **kwargs):
-            drawn.append((xy, str(text)))
+            drawn.append((tuple(value / 4 for value in xy), str(text)))
             return real_text(draw, xy, text, *args, **kwargs)
 
         with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
@@ -223,7 +223,7 @@ class DarkCardRenderingTests(unittest.TestCase):
         real_text = ImageDraw.ImageDraw.text
 
         def draw_text(draw, xy, text, *args, **kwargs):
-            drawn.append((xy, str(text)))
+            drawn.append((tuple(value / 4 for value in xy), str(text)))
             return real_text(draw, xy, text, *args, **kwargs)
 
         with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
@@ -244,7 +244,8 @@ class DarkCardRenderingTests(unittest.TestCase):
         real_text = ImageDraw.ImageDraw.text
 
         def draw_text(draw, xy, text, *args, **kwargs):
-            drawn.append((str(text), draw.textbbox(xy, text, font=kwargs["font"], anchor=kwargs.get("anchor"))))
+            bbox = draw.textbbox(xy, text, font=kwargs["font"], anchor=kwargs.get("anchor"))
+            drawn.append((str(text), tuple(value / 4 for value in bbox)))
             return real_text(draw, xy, text, *args, **kwargs)
 
         with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):

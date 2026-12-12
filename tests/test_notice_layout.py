@@ -26,17 +26,19 @@ class NoticeLayoutTests(unittest.TestCase):
                 bounds = []
 
                 def draw_text(draw, xy, text, *args, **kwargs):
-                    bounds.append(draw.textbbox(xy, text, font=kwargs["font"]))
+                    bounds.append(
+                        tuple(value / 4 for value in draw.textbbox(xy, text, font=kwargs["font"]))
+                    )
                     return real_text(draw, xy, text, *args, **kwargs)
 
                 with self.subTest(theme=theme, mode=mode), patch.object(ImageDraw.ImageDraw, "text", draw_text):
                     canvas.notice_heading(64, 90, label, mode)
                     self.assertEqual(len(bounds), 1)
-                    self.assertAlmostEqual((bounds[0][1] + bounds[0][3]) / 2, 90, delta=1)
+                    self.assertAlmostEqual((bounds[0][1] + bounds[0][3]) / 2, 90, delta=1.5)
                     self.assertGreaterEqual(bounds[0][0], 104)
                     self.assertLess(bounds[0][2], canvas.width - 32)
-                    self.assertEqual(canvas.image.getpixel((112, 66)), Image.new("RGB", (1, 1), canvas.colors["bg"]).getpixel((0, 0)))
-                    icons.append(canvas.image.crop((64, 72, 92, 109)))
+                    self.assertEqual(canvas.image.getpixel((112 * 4, 66 * 4)), Image.new("RGB", (1, 1), canvas.colors["bg"]).getpixel((0, 0)))
+                    icons.append(canvas.image.crop((64 * 4, 72 * 4, 92 * 4, 109 * 4)))
             self.assertIsNotNone(ImageChops.difference(*icons).getbbox())
 
     def test_notice_headings_use_the_message_mode_with_custom_reminder_labels(self):
@@ -65,6 +67,15 @@ class NoticeLayoutTests(unittest.TestCase):
 
         self.assertEqual(item_tags(item), "TV · 后宫 · 小说改")
 
+    def test_text_wrapping_keeps_english_words_together_when_they_fit(self):
+        text = "The Exiled Magician Begins"
+        width = int(font(28).getlength("The quick")) + 1
+
+        wrapped = lines(text, width, 28)
+
+        self.assertEqual([word for line in wrapped for word in line.split()], text.split())
+        self.assertTrue(all(font(28).getlength(line) <= width for line in wrapped))
+
     def test_short_notice_is_narrower_and_shorter_than_long_notice(self):
         short = AnimeItem(
             key="short", title="Short title", title_cn="学生会也有洞！", item_type="tv"
@@ -88,11 +99,82 @@ class NoticeLayoutTests(unittest.TestCase):
                         card_style=style,
                     )
                     with Image.open(path) as image:
-                        sizes.append(image.size)
+                        sizes.append((image.width // 2, image.height // 2))
                 with self.subTest(style=style):
                     self.assertLess(sizes[0][0], sizes[1][0])
                     self.assertLess(sizes[0][1], sizes[1][1])
                     self.assertLessEqual(sizes[1][0], 1200)
+
+    def test_notice_layout_adapts_body_to_header_text_and_cover_style(self):
+        item = AnimeItem(
+            key="adaptive",
+            title="Original title",
+            title_cn="短标题",
+            item_type="tv",
+            genres=["喜剧", "日常", "日本"],
+        )
+        occurrence = datetime(2026, 12, 12, 14, 30, tzinfo=ZoneInfo("UTC"))
+        real_text = CardCanvas.text
+        real_panel = CardCanvas.panel
+        real_cover = CardCanvas.cover
+        real_heading = CardCanvas.notice_heading
+
+        for style, expected_cover_height in (("info", 390), ("poster", 430), ("compact", 330)):
+            drawn = []
+            time_bands = []
+            covers = []
+            heading_centers = []
+
+            def draw_text(canvas, x, y, text, size, color="ink", bold=False, width=None):
+                end = real_text(canvas, x, y, text, size, color, bold, width)
+                drawn.append((str(text), x, y, end))
+                return end
+
+            def draw_panel(canvas, box, fill="panel", radius=10):
+                if fill == "soft" and box[0] >= 200:
+                    time_bands.append(box)
+                return real_panel(canvas, box, fill, radius)
+
+            def draw_cover(canvas, path, box):
+                covers.append(box)
+                return real_cover(canvas, path, box)
+
+            def draw_heading(canvas, x, center_y, text, mode, size=24):
+                heading_centers.append(center_y)
+                return real_heading(canvas, x, center_y, text, mode, size)
+
+            with (
+                self.subTest(style=style),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(CardCanvas, "text", draw_text),
+                patch.object(CardCanvas, "panel", draw_panel),
+                patch.object(CardCanvas, "cover", draw_cover),
+                patch.object(CardCanvas, "notice_heading", draw_heading),
+                patch("astrbot_plugin_anime.rendering.card_layouts.episode_label", return_value="第 11 / 12 集"),
+            ):
+                output = render_notice(
+                    item,
+                    "reminder",
+                    Path(directory) / "adaptive.png",
+                    card_style=style,
+                    occurrence=occurrence,
+                )
+                with Image.open(output) as image:
+                    image_height = image.height // 2
+
+            title_y = next(y for text, _, y, _ in drawn if text == "短标题")
+            tags_end = next(end for text, _, _, end in drawn if text == "TV · 喜剧 · 日常 · 日本")
+            self.assertEqual(heading_centers, [66])
+            self.assertEqual(title_y, 110)
+            self.assertEqual(len(time_bands), 1)
+            self.assertEqual(time_bands[0][1], tags_end + 28)
+            self.assertEqual(len(covers), 1)
+            self.assertEqual(covers[0][3], expected_cover_height)
+            body_bottom = max(time_bands[0][3], 110 + expected_cover_height)
+            expected_cover_top = 110 + (body_bottom - 110 - expected_cover_height) // 2
+            self.assertEqual(covers[0][1], expected_cover_top)
+            self.assertLessEqual(time_bands[0][3], body_bottom)
+            self.assertLess(time_bands[0][3], image_height - 24)
 
     def test_wrapped_content_and_footer_never_overlap_or_leave_the_panel(self):
         item = AnimeItem(
@@ -125,7 +207,7 @@ class NoticeLayoutTests(unittest.TestCase):
                             self.assertLessEqual(
                                 x + font(size, bold).getlength(line), canvas.width - 48
                             )
-                        self.assertLessEqual(end, canvas.image.height - 28)
+                        self.assertLessEqual(end, canvas.height - 28)
                         return end
 
                     with (

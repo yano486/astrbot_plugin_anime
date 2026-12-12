@@ -74,7 +74,7 @@ class PushTableTests(unittest.TestCase):
             path = render_weekly_image("本周订阅番组", rows, Path(directory) / "week.png")
             with Image.open(path) as image:
                 self.assertEqual(image.format, "PNG")
-                self.assertEqual(image.width, 1100)
+                self.assertEqual(image.width // 2, 1100)
 
     def test_combined_table_is_a_single_png(self) -> None:
         rows = airings_between([self.item], datetime(2026, 10, 6, 0, 0, tzinfo=ZoneInfo("Asia/Shanghai")), datetime(2026, 10, 7, 0, 0, tzinfo=ZoneInfo("Asia/Shanghai")))
@@ -82,7 +82,7 @@ class PushTableTests(unittest.TestCase):
             path = render_airings_image("今日动画", rows, Path(directory) / "today.png")
             with Image.open(path) as image:
                 self.assertEqual(image.format, "PNG")
-                self.assertEqual(image.width, 1100)
+                self.assertEqual(image.width // 2, 1100)
                 self.assertGreater(image.height, 200)
 
     def test_notification_card_renders_for_reminder_and_update_modes(self) -> None:
@@ -91,7 +91,7 @@ class PushTableTests(unittest.TestCase):
                 path = render_notification_card(self.item, mode, Path(directory) / f"{mode}.png", "Asia/Tokyo")
                 with Image.open(path) as image:
                     self.assertEqual(image.format, "PNG")
-                    self.assertGreater(image.width, 500)
+                    self.assertGreater(image.width // 2, 500)
 
     def test_subscription_table_uses_fixed_dark_image_style(self) -> None:
         rows = airings_between(
@@ -162,10 +162,10 @@ class PushTableTests(unittest.TestCase):
                             self.assertIn("测试动画", "\n".join(text_drawn))
                             with Image.open(path) as image:
                                 if renderer == render_notification_card:
-                                    self.assertLessEqual(image.width, 1200)
-                                    self.assertGreater(image.width, 500)
+                                    self.assertLessEqual(image.width // 2, 1200)
+                                    self.assertGreater(image.width // 2, 500)
                                 else:
-                                    self.assertEqual(image.width, 1100)
+                                    self.assertEqual(image.width // 2, 1100)
                                 self.assertIn((217, 78, 34), [rgb for _, rgb in image.getcolors(image.width * image.height)])
 
     def test_invalid_layout_does_not_silently_render_another_style(self) -> None:
@@ -180,7 +180,7 @@ class PushTableTests(unittest.TestCase):
         real_text = ImageDraw.ImageDraw.text
 
         def draw_text(draw, xy, text, *args, **kwargs):
-            drawn.append((xy, text))
+            drawn.append((tuple(value / 4 for value in xy), text))
             return real_text(draw, xy, text, *args, **kwargs)
 
         with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
@@ -225,13 +225,13 @@ class PushTableTests(unittest.TestCase):
         real_text = ImageDraw.ImageDraw.text
 
         def draw_text(draw, xy, text, *args, **kwargs):
-            drawn.append((xy, str(text)))
+            drawn.append((tuple(value / 4 for value in xy), str(text)))
             return real_text(draw, xy, text, *args, **kwargs)
 
         with tempfile.TemporaryDirectory() as directory, patch.object(ImageDraw.ImageDraw, "text", draw_text):
             path = render_weekly_image("本周订阅番组", rows, Path(directory) / "wrap.png")
             with Image.open(path) as image:
-                self.assertEqual(image.width, 1100)
+                self.assertEqual(image.width // 2, 1100)
         titles = [(xy, text) for xy, text in drawn if text.startswith("订阅作品")]
         self.assertEqual({text for _, text in titles}, {f"订阅作品{index}" for index in range(11)})
         counts = {}
@@ -257,7 +257,7 @@ class PushTableTests(unittest.TestCase):
                 ]
                 path = render_weekly_image("本周订阅番组", rows, Path(directory) / f"{name}.png")
                 with Image.open(path) as image:
-                    widths[name] = image.width
+                    widths[name] = image.width // 2
             self.assertEqual(set(widths.values()), {1100})
 
     def test_narrow_table_keeps_wrapped_header_and_long_titles_inside_the_image(self):
@@ -274,13 +274,13 @@ class PushTableTests(unittest.TestCase):
         def text(canvas, x, y, value, *args, **kwargs):
             end = real_text(canvas, x, y, value, *args, **kwargs)
             drawn.append((value, y, end))
-            self.assertLessEqual(end, canvas.image.height)
+            self.assertLessEqual(end, canvas.height)
             return end
 
         with tempfile.TemporaryDirectory() as directory, patch.object(CardCanvas, "text", text):
             path = render_weekly_image(title, rows, Path(directory) / "narrow.png")
             with Image.open(path) as image:
-                self.assertEqual(image.width, 1100)
+                self.assertEqual(image.width // 2, 1100)
         self.assertEqual(sum(value.startswith("周") for value, _, _ in drawn), 7)
         title_bounds = next((top, end) for value, top, end in drawn if value == title)
         caption_bounds = next((top, end) for value, top, end in drawn if value.startswith("2026.11.09"))

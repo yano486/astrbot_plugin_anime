@@ -219,14 +219,90 @@ function sourceChoices() {
 }
 
 function renderSources() {
-  const container = $("#source-status"); container.replaceChildren();
-  const sources = {...(state.sources || {})};
-  Object.entries(state.movieSources || {}).forEach(([name, result]) => { sources[`剧场版/OVA · ${name}`] = result; });
-  Object.entries(sources).forEach(([name, result]) => {
-    const chip = document.createElement("span");
-    chip.className = `source-chip ${result.status === "error" || result.error ? "error" : ""}`;
-    chip.textContent = `${name} ${result.status === "error" ? "失败" : result.status === "empty" ? "暂无数据" : result.error ? "部分" : `${result.count || 0} 条`}`;
-    chip.title = result.error || result.source_url || ""; container.append(chip);
+  const container = $("#source-status");
+  const groups = [
+    { label: "TV / WEB", description: "排期与作品资料", sources: state.sources, className: "src-main-group" },
+    { label: "剧场版 / OVA", description: "上映日期", sources: state.movieSources, className: "src-movie-group" },
+  ];
+  const entries = groups.flatMap(group => Object.values(group.sources || {}));
+  const failed = result => result.status === "error" || Boolean(result.error);
+  const attention = entries.filter(failed).length;
+  const healthy = entries.filter(result => result.status === "ok" && !failed(result)).length;
+  const summary = $(".r5-source-details > summary");
+  summary.innerHTML = `${glassIcon('<rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 6.5h.01M8 17.5h.01"/>')}<span>数据源</span>${attention ? `<span class="src-attention-dot" aria-label="${attention} 项需关注"></span>` : ""}${glassIcon('<path d="m6 9 6 6 6-6"/>')}`;
+  const subtitle = entries.length
+    ? `${healthy} 个来源正常${attention ? `<span>·</span>${attention} 项需关注` : ""}`
+    : "尚未获取数据";
+  container.innerHTML = `<header class="src-heading"><div><h3>数据源状态</h3><p>${subtitle}</p></div><button class="src-close" type="button" aria-label="关闭数据源">×</button></header>`;
+  for (const group of groups) {
+    const section = glassMake("section", group.className);
+    section.innerHTML = `<h4><span>${group.label}</span><small>${group.description}</small></h4>`;
+    const list = glassMake("div", "src-row-list");
+    for (const [name, result] of Object.entries(group.sources || {})) {
+      const hasCount = Number.isFinite(result.count) && result.count >= 0;
+      const problem = failed(result);
+      const status = problem ? (result.count > 0 ? "部分成功" : "失败") : result.status === "empty" ? "暂无数据" : result.status === "ok" ? "正常" : "待确认";
+      const description = name === "bangumi" ? (group === groups[0] ? "作品资料与章节" : "上映日期与作品资料") : name === "bgmlist" ? "播出时间与平台" : name === "yuc" ? "季度排期与首播日期" : "来源数据";
+      const symbol = name === "bangumi" ? "B" : name === "bgmlist" ? "b" : name === "yuc" ? "Y" : String(name).slice(0, 1);
+      const row = glassMake("div", `src-row${problem ? " needs-attention" : ""}`);
+      row.innerHTML = `<span class="src-symbol" aria-hidden="true">${safe(symbol)}</span><div class="src-name"><strong>${safe(name)}</strong><span>${description}</span></div><div class="src-count">${hasCount ? result.count : "—"}<small>${hasCount ? "条" : "未提供"}</small></div><span class="src-state"><i aria-hidden="true"></i>${status}</span>`;
+      list.append(row);
+      if (problem) {
+        const issue = glassMake("details", "src-issue");
+        issue.innerHTML = `<summary><span class="issue-icon" aria-hidden="true">!</span><span><strong>${safe(group.label)} · ${safe(name)} 未完整返回</strong><small>展开查看原因</small></span>${glassIcon('<path d="m6 9 6 6 6-6"/>')}</summary><div class="src-error-detail"><p>${safe(result.error || "来源请求失败，未返回具体原因。")}</p></div>`;
+        const rawUrls = name === "bgmlist" ? (result.source_url || "").split(",") : [result.source_url || ""];
+        const sourceUrls = rawUrls.map(value => glassSafeHref(value.trim())).filter(Boolean);
+        sourceUrls.forEach((sourceUrl, index) => {
+          const link = glassMake("a", "", sourceUrls.length > 1 ? `查看来源 ${index + 1} ↗` : "查看来源 ↗");
+          link.href = sourceUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
+          issue.querySelector(".src-error-detail").append(link);
+        });
+        list.append(issue);
+      }
+    }
+    if (!list.children.length) list.append(glassMake("p", "src-quiet-note", "尚未获取该类数据"));
+    section.append(list); container.append(section);
+  }
+  const timestamps = [...entries.map(result => result.fetched_at), state.sourcesUpdatedAt, state.moviesUpdatedAt]
+    .filter(value => value && Number.isFinite(Date.parse(value))).sort((a, b) => Date.parse(b) - Date.parse(a));
+  const footer = glassMake("div", "src-footer");
+  footer.append(glassMake("span", "", "最近获取"));
+  const time = glassMake("time", "", timestamps.length ? new Date(timestamps[0]).toLocaleString("zh-CN", { hour12: false }) : "尚未记录");
+  if (timestamps.length) time.dateTime = timestamps[0];
+  footer.append(time); container.append(footer);
+  $("#source-status .src-close").addEventListener("click", () => {
+    $(".r5-source-details").open = false; summary.focus();
+  });
+  fitSourcePanel();
+}
+
+function fitSourcePanel() {
+  const details = $(".r5-source-details");
+  if (!details?.open) return;
+  const summary = details.querySelector("summary");
+  const container = $("#source-status");
+  const anchor = summary.getBoundingClientRect();
+  const below = window.innerHeight - anchor.bottom - 16;
+  const above = anchor.top - 16;
+  const flip = below < 220 && above > below;
+  container.style.top = flip ? "auto" : "calc(100% + 11px)";
+  container.style.bottom = flip ? "calc(100% + 11px)" : "auto";
+  container.style.maxHeight = `${Math.max(40, flip ? above : below)}px`;
+}
+
+function setupSourcePanel() {
+  const details = $(".r5-source-details");
+  const summary = details.querySelector("summary");
+  details.addEventListener("toggle", fitSourcePanel);
+  window.addEventListener("resize", fitSourcePanel);
+  window.addEventListener("scroll", fitSourcePanel, { passive: true });
+  document.addEventListener("click", event => {
+    if (details.open && !details.contains(event.target)) details.open = false;
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && details.open) {
+      details.open = false; summary.focus();
+    }
   });
 }
 
@@ -381,6 +457,7 @@ function showView(view) {
   $("#show-settings").classList.toggle("active", settings);
   $("#show-messages").classList.toggle("active", view === "messages");
   if (document.body?.dataset) document.body.dataset.view = view;
+  if (!catalog && $(".r5-source-details")) $(".r5-source-details").open = false;
   const title = {catalog: "动画订阅", settings: "推送设置", messages: "消息文本"}[view];
   if (title && $(".r5-page-title h1")) $(".r5-page-title h1").textContent = title;
   if (view === "messages") revealGlassActiveTemplate();
@@ -398,6 +475,10 @@ function glassButton(className, text, handler) {
   button.type = "button";
   button.addEventListener("click", handler);
   return button;
+}
+
+function glassIcon(paths) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 }
 
 function glassSafeHref(value = "") {
@@ -459,7 +540,9 @@ function renderGlassMessageDirectory() {
   if (!glassMessageUI) return;
   glassVariableNodes = new Map();
   const cards = [...$("#message-templates").querySelectorAll(".message-template-card")];
-  glassMessageUI.directory.replaceChildren(glassMake("h3", "", "消息模板"), glassMake("small", "", `${cards.length} 份模板`));
+  const heading = glassMake("header", "directory-top");
+  heading.innerHTML = `<div><h3>消息模板</h3><span>${cards.length} 份模板</span></div><span class="directory-mark">${glassIcon('<path d="M6 3h9l4 4v14H6Z"/><path d="M14 3v5h5M9 12h7m-7 4h5"/>')}</span>`;
+  glassMessageUI.directory.replaceChildren(heading);
   glassMessageUI.select.replaceChildren();
   const categories = { reminders: "开播与投递", session: "会话与订阅", help: "帮助与命令" };
   const categoryOf = key => /help|usage/.test(key) ? "help" : /reminder|movie_reminder|test_message|image_error/.test(key) ? "reminders" : "session";
@@ -472,13 +555,20 @@ function renderGlassMessageDirectory() {
     const option = document.createElement("option"); option.value = key; option.textContent = card.querySelector("summary strong")?.textContent || key; glassMessageUI.select.append(option);
   }
   for (const [category, label] of Object.entries(categories)) {
-    glassMessageUI.directory.append(glassMake("h4", "", label));
-    cards.filter(card => categoryOf(card.dataset.glassKey) === category).forEach(card => {
+    const members = cards.filter(card => categoryOf(card.dataset.glassKey) === category);
+    const group = glassMake("section", "template-group");
+    const caption = glassMake("h4", "template-group-heading");
+    caption.innerHTML = `<span>${label}</span><small>${members.length}</small>`;
+    const list = glassMake("div", "template-group-list");
+    members.forEach(card => {
       const key = card.dataset.glassKey;
-      const button = glassButton("r5-template-item glass-template-item", card.querySelector("summary strong")?.textContent || key, () => setGlassActiveTemplate(key));
+      const name = card.querySelector("summary strong")?.textContent || key;
+      const button = glassButton("r5-template-item glass-template-item", "", () => setGlassActiveTemplate(key));
+      button.innerHTML = `<span class="template-dot" aria-hidden="true"></span><span class="template-name">${safe(name)}</span><span class="template-end">${glassIcon('<path d="m9 5 7 7-7 7"/>')}</span>`;
       button.dataset.templateKey = key;
-      glassMessageUI.directory.append(button);
+      list.append(button);
     });
+    group.append(caption, list); glassMessageUI.directory.append(group);
   }
   const fallback = cards.some(card => card.dataset.glassKey === glassActiveTemplate) ? glassActiveTemplate : cards[0]?.dataset.glassKey;
   if (fallback) setGlassActiveTemplate(fallback);
@@ -536,6 +626,7 @@ function setupGlassLayout() {
   settingButtons.forEach((button, index) => button.addEventListener("click", () => selectGlassSettings(index)));
   glassSettingsUI = { active: 0, select: selectGlassSettings };
   selectGlassSettings(0);
+  setupSourcePanel();
 
   const directory = $(".r5-template-directory");
   const select = $(".fusion-template-select");
@@ -600,7 +691,9 @@ async function loadStatus() {
   state.preferences = {...state.preferences, ...(data.preferences || {})};
   state.templateDefinitions = data.template_definitions || state.templateDefinitions;
   applyPreferences();
-  state.sources = data.sources || {}; state.movieSources = data.movie_sources || {}; renderSources();
+  state.sources = data.sources || {}; state.movieSources = data.movie_sources || {};
+  state.sourcesUpdatedAt = data.updated_at || ""; state.moviesUpdatedAt = data.movie_catalog_updated_at || "";
+  renderSources();
   sourceChoices();
   $("#logout").hidden = !data.remote_webui_password_enabled;
   $("#remote-webui-status").textContent = data.remote_webui_enabled

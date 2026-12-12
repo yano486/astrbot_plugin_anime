@@ -28,7 +28,7 @@ astrbot_plugin_anime/
 - 单部动画卡片在 `rendering/card_layouts.py`，每日/每周番组表在 `rendering/swimlane.py`，共用绘图方法在 `rendering/card_canvas.py`，封面缓存位于 `services/covers.py`。
 - 订阅状态检查在 `core/subscriptions.py`，未订阅、未选作品等提示在 `rendering/templates.py`。
 - 管理页设置的存储与校验分别在 `core/store.py`、`web/api.py`。
-- 管理页页面结构在 `views/management/index.html`，整体与页面样式在 `style.css`，业务数据加载、渲染及页面切换在 `app.js`；可访问下拉框和日期控件在 `controls.js`，AstrBot 内嵌页 API 适配在 `bridge.js`。
+- 管理页页面结构和设置分组导航在 `views/management/index.html`，整体与页面样式在 `style.css`，业务数据加载、来源状态浮层、消息模板分组及页面切换在 `app.js`；可访问下拉框和日期控件在 `controls.js`，AstrBot 内嵌页 API 适配在 `bridge.js`。
 - 独立 WebUI 的页面、静态资源、登录会话和 API 路由服务在 `web/server.py`；业务 API 路由与处理在 `web/api.py`。
 - 各来源的请求和解析在 `sources/`，刷新与旧数据保留逻辑在 `services/refresh.py`。
 - Bangumi 章节缓存和逐作品失败信息在 `sources/bangumi.py`、`sources/base.py`，刷新时仅为失败作品保留旧章节；目录请求失败另行保留来源排期。
@@ -57,6 +57,9 @@ node --test tests/test_login.mjs tests/test_management.mjs
 
 ```sh
 node tests/test_catalog_layout.cjs
+node tests/test_navigation_hierarchy.cjs
 ```
 
 通过 `ANIME_BROWSER_EXECUTABLE` 指定已有的 Chromium 浏览器，通过 `ANIME_LAYOUT_OUTPUT` 设置截图和测量结果的保存位置。
+
+`test_navigation_hierarchy.cjs` 使用 `management_hierarchy_host.py` 启动隔离的真实 WebAPI 与临时 JsonStore，检查来源状态、五类设置、22 个模板、保存读回、失败时草稿保留和窄屏目录。通过 `ANIME_TEST_PYTHON` 可指定已安装 aiohttp 的 Python；测试不会连接线上服务或发送群消息。

@@ -25,7 +25,7 @@ astrbot_plugin_anime/
 
 - 命令入口在 `main.py`，默认回复和帮助文本在 `rendering/templates.py`。中英文入口共用原有业务处理，主命令不会重复执行已注册的子命令。
 - 提醒文字的格式在 `rendering/formatters.py`。
-- 单部动画卡片在 `rendering/card_layouts.py`，每日/每周番组表在 `rendering/swimlane.py`，共用绘图方法在 `rendering/card_canvas.py`，封面缓存位于 `services/covers.py`。
+- 单部动画卡片在 `rendering/card_layouts.py`，每日/每周番组表在 `rendering/swimlane.py`，共用绘图方法和通知图标标头在 `rendering/card_canvas.py`；标头按消息类型区分更新与开播提醒，封面缓存位于 `services/covers.py`。
 - 订阅状态检查在 `core/subscriptions.py`，未订阅、未选作品等提示在 `rendering/templates.py`。
 - 管理页设置的存储与校验分别在 `core/store.py`、`web/api.py`。
 - 管理页页面结构和设置分组导航在 `views/management/index.html`，整体与页面样式在 `style.css`，业务数据加载、来源状态浮层、消息模板分组及页面切换在 `app.js`；可访问下拉框和日期控件在 `controls.js`，AstrBot 内嵌页 API 适配在 `bridge.js`。

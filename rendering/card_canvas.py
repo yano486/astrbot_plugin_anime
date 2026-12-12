@@ -89,24 +89,24 @@ class CardCanvas:
     def panel(self, box, fill="panel", radius=10):
         self.draw.rounded_rectangle(box, radius=radius, fill=self.colors[fill], outline=self.colors["line"], width=1)
 
-    def badge(self, x: int, y: int, text: str, size: int = 22) -> int:
-        text_width = int(font(size).getlength(text))
-        horizontal_padding = 16
-        vertical_padding = 10
-        self.draw.rounded_rectangle(
-            (
-                x - horizontal_padding,
-                y - vertical_padding,
-                x + text_width + horizontal_padding,
-                y + size + vertical_padding,
-            ),
-            radius=(size + vertical_padding * 2) // 2,
-            fill=self.colors["accent"],
-            outline=self.colors["ink"],
-            width=1,
-        )
-        self.draw.text((x, y), text, font=font(size), fill=self.colors["bg"])
-        return text_width + horizontal_padding * 2
+    def notice_heading(self, x: int, center_y: int, text: str, mode: str, size: int = 24) -> int:
+        ink = self.colors["accent"]
+        if mode == "update":
+            self.draw.rounded_rectangle((x, center_y - 12, x + 26, center_y + 12), radius=5, outline=ink, width=2)
+            self.draw.polygon(((x + 10, center_y - 6), (x + 10, center_y + 6), (x + 18, center_y)), fill=ink)
+        else:
+            self.draw.arc((x + 4, center_y - 12, x + 22, center_y + 6), 180, 360, fill=ink, width=2)
+            self.draw.line(
+                ((x + 4, center_y - 3), (x + 4, center_y + 5), (x + 1, center_y + 8), (x + 25, center_y + 8), (x + 22, center_y + 5), (x + 22, center_y - 3)),
+                fill=ink, width=2, joint="curve",
+            )
+            self.draw.arc((x + 10, center_y + 7, x + 16, center_y + 14), 0, 180, fill=ink, width=2)
+            self.draw.line((x + 13, center_y - 15, x + 13, center_y - 12), fill=ink, width=2)
+
+        face = font(size, True)
+        box = face.getbbox(text)
+        self.draw.text((x + 40, center_y - (box[1] + box[3]) / 2), text, font=face, fill=ink)
+        return int(face.getlength(text)) + 40
 
     def cover(self, path: Path | None, box):
         x, y, width, height = box

@@ -187,7 +187,7 @@ def render_notice(item, mode, output, timezone="Asia/Shanghai", *, card_style="i
     cover_y = 154 + (body_bottom - 154 - cover_height) // 2
     canvas = CardCanvas(card_width, height, card_theme)
     canvas.panel((24, 24, card_width - 24, height - 24), radius=34)
-    canvas.badge(64, 60, label, 24)
+    canvas.notice_heading(64, 90, label, mode)
     if occurrence:
         local_occurrence = occurrence.astimezone(zone)
         date_label = f"{local_occurrence:%Y.%m.%d} · 周{WEEKDAYS[local_occurrence.isoweekday() - 1]}"

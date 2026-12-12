@@ -160,7 +160,7 @@ html[data-theme=dark] {
 .src-name { display:flex; flex-direction:column; gap:3px; min-width:0 }
 .src-name strong { font-size:12px; font-weight:600; line-height:1.4 }
 .src-name > span { font-size:10px; color:var(--muted); white-space:nowrap }
-.src-count { display:flex; flex-direction:column; align-items:flex-end; gap:2px; font:500 15px/1.4 ui-monospace,Consolas,monospace; font-variant-numeric:tabular-nums; min-width:27px }
+.src-count { display:flex; align-items:baseline; justify-content:flex-end; gap:4px; white-space:nowrap; font:500 15px/1.4 ui-monospace,Consolas,monospace; font-variant-numeric:tabular-nums; min-width:27px }
 .src-count small { color:var(--muted); font:10px/1.4 var(--sans) }
 .src-state { display:flex; align-items:center; justify-content:flex-end; gap:5px; min-width:42px; color:var(--muted); font-size:10px; white-space:nowrap }
 .needs-attention .src-state { color:var(--layer-warning) }

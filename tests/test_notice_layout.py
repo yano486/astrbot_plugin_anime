@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from astrbot_plugin_anime.core.models import AnimeItem, Episode, Schedule
 from astrbot_plugin_anime.rendering.card_canvas import CardCanvas, font, lines
@@ -16,56 +16,44 @@ from astrbot_plugin_anime.rendering.card_layouts import item_tags, render_notice
 
 
 class NoticeLayoutTests(unittest.TestCase):
-    def test_badge_uses_balanced_padding_and_regular_24px_type(self):
-        canvas = CardCanvas(300, 160, "dark")
-        rectangles = []
-        text_styles = []
-        font_styles = []
-        real_rectangle = canvas.draw.rounded_rectangle
+    def test_notice_heading_centers_text_without_a_filled_badge(self):
+        label = "动画开播提醒"
+        real_text = ImageDraw.ImageDraw.text
+        for theme in ("dark", "light"):
+            icons = []
+            for mode in ("update", "reminder"):
+                canvas = CardCanvas(400, 180, theme)
+                bounds = []
 
-        class SizedFont:
-            def __init__(self, size, bold):
-                self.size = size
-                self.bold = bold
+                def draw_text(draw, xy, text, *args, **kwargs):
+                    bounds.append(draw.textbbox(xy, text, font=kwargs["font"]))
+                    return real_text(draw, xy, text, *args, **kwargs)
 
-            def getlength(self, text):
-                return len(text) * 10
+                with self.subTest(theme=theme, mode=mode), patch.object(ImageDraw.ImageDraw, "text", draw_text):
+                    canvas.notice_heading(64, 90, label, mode)
+                    self.assertEqual(len(bounds), 1)
+                    self.assertAlmostEqual((bounds[0][1] + bounds[0][3]) / 2, 90, delta=1)
+                    self.assertGreaterEqual(bounds[0][0], 104)
+                    self.assertLess(bounds[0][2], canvas.width - 32)
+                    self.assertEqual(canvas.image.getpixel((112, 66)), Image.new("RGB", (1, 1), canvas.colors["bg"]).getpixel((0, 0)))
+                    icons.append(canvas.image.crop((64, 72, 92, 109)))
+            self.assertIsNotNone(ImageChops.difference(*icons).getbbox())
 
-        def fake_font(size, bold=False):
-            font_styles.append((size, bold))
-            return SizedFont(size, bold)
-
-        def draw_rectangle(box, *args, **kwargs):
-            rectangles.append((box, kwargs.get("radius")))
-            return real_rectangle(box, *args, **kwargs)
-
-        def draw_text(draw, xy, text, font=None, *args, **kwargs):
-            text_styles.append((text, font.size, font.bold))
-
-        with (
-            patch("astrbot_plugin_anime.rendering.card_canvas.font", side_effect=fake_font),
-            patch.object(canvas.draw, "rounded_rectangle", side_effect=draw_rectangle),
-            patch.object(ImageDraw.ImageDraw, "text", draw_text),
-        ):
-            canvas.badge(20, 30, "开播提醒", 24)
-
-        self.assertEqual(rectangles, [((4, 20, 76, 64), 22)])
-        self.assertEqual(text_styles, [("开播提醒", 24, False)])
-        self.assertEqual(font_styles, [(24, False), (24, False)])
-
-    def test_update_notice_uses_the_short_label_and_compact_badge(self):
+    def test_notice_headings_use_the_message_mode_with_custom_reminder_labels(self):
         item = AnimeItem(key="update", title="Update", title_cn="更新测试", item_type="tv")
         calls = []
-        real_badge = CardCanvas.badge
+        real_heading = CardCanvas.notice_heading
 
-        def capture_badge(canvas, x, y, text, size=22):
-            calls.append((text, size))
-            return real_badge(canvas, x, y, text, size)
+        def capture_heading(canvas, x, center_y, text, mode, size=24):
+            calls.append((text, mode))
+            return real_heading(canvas, x, center_y, text, mode, size)
 
-        with tempfile.TemporaryDirectory() as directory, patch.object(CardCanvas, "badge", capture_badge):
+        with tempfile.TemporaryDirectory() as directory, patch.object(CardCanvas, "notice_heading", capture_heading):
             render_notice(item, "update", Path(directory) / "update.png")
+            render_notice(item, "reminder", Path(directory) / "reminder.png")
+            render_notice(item, "reminder", Path(directory) / "lead.png", reminder_label="还有 15 分钟开播")
 
-        self.assertEqual(calls, [("动画更新", 24)])
+        self.assertEqual(calls, [("动画更新", "update"), ("动画开播提醒", "reminder"), ("还有 15 分钟开播", "reminder")])
 
     def test_item_tags_deduplicate_the_type_without_losing_later_genres(self):
         item = AnimeItem(

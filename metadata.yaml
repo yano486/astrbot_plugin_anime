@@ -1,7 +1,7 @@
 name: astrbot_plugin_anime
 display_name: 动画季度订阅
-desc: 按季度管理日本动画订阅；Glass+ 管理页提供分组设置、消息模板目录与数据源状态，并支持今日、本周排期及逐集双时区暗色卡片提醒。
-version: 0.3.31
+desc: 按季度管理日本动画订阅；Glass+ 管理页提供分组设置、消息模板目录与数据源状态，并支持今日、本周排期及图标标头的逐集双时区暗色卡片提醒。
+version: 0.3.32
 author: !!str 486
 repo: https://github.com/yano486/astrbot_plugin_anime
 category: entertainment

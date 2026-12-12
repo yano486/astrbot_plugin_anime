@@ -64,7 +64,7 @@ class DarkCardRenderingTests(unittest.TestCase):
         self.assertIn("第 3 集", [text for _, text in drawn])
         self.assertIn("北京时间", [text for _, text in drawn])
         self.assertIn("日本时间 · 次日", [text for _, text in drawn])
-        self.assertEqual(next(x for (x, _), text in drawn if text == "还有 15 分钟开播"), 64)
+        self.assertEqual(next(x for (x, _), text in drawn if text == "还有 15 分钟开播"), 104)
         self.assertEqual(next(x for (x, _), text in drawn if text == "暗色玻璃番组"), 380)
 
     def test_table_uses_fixed_columns_and_passes_each_row_date_to_episode_contract(self):

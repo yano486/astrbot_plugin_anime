@@ -548,6 +548,33 @@ test('empty future sources produce a compact fetch result instead of an error to
   assert.equal(message, '已获取番组；bgmlist暂无数据、yuc暂无数据');
 });
 
+test('source errors use readable Chinese explanations with months and HTTP codes', () => {
+  const app = setup(async () => ({}));
+  const cases = [
+    ['部分月份获取失败：2027-11：HTTP 503', /2027年11月.*服务暂时不可用.*HTTP 503/],
+    ['TimeoutError: request timeout', /请求超时/],
+    ['ClientConnectorError: Cannot connect to host api.bgm.tv', /无法连接/],
+    ['HTTP 429', /请求过于频繁.*HTTP 429/],
+    ['HTTP 403', /拒绝访问.*HTTP 403/],
+    ['ValueError: unrecognized payload', /获取来源数据时发生错误/],
+  ];
+  for (const [error, expected] of cases) {
+    app.expose('sourceError', error);
+    assert.match(app.run('sourceErrorDescription(sourceError)'), expected);
+  }
+});
+
+test('Chinese source errors retain meaningful reasons and all failed months', () => {
+  const app = setup(async () => ({}));
+  assert.equal(app.run('sourceErrorDescription("来源返回的数据格式不正确")'), '来源返回的数据格式不正确');
+  const error = '部分月份获取失败：2027-10：HTTP 503；2027-11：TimeoutError: timeout';
+  app.expose('sourceError', error);
+  const description = app.run('sourceErrorDescription(sourceError)');
+  assert.match(description, /2027年10月、2027年11月/);
+  assert.match(description, /请求超时/);
+  assert.match(description, /HTTP 503/);
+});
+
 test('catalog fetch action is labelled as getting the schedule', () => {
   assert.match(markup, /id="refresh"[^>]*>获取番组</);
   assert.doesNotMatch(markup, /id="refresh"[^>]*>刷新番组</);

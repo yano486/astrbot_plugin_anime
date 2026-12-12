@@ -165,6 +165,9 @@ html[data-theme=dark] {
 .src-state { display:flex; align-items:center; justify-content:flex-end; gap:5px; min-width:42px; color:var(--muted); font-size:10px; white-space:nowrap }
 .needs-attention .src-state { color:var(--layer-warning) }
 .needs-attention .src-state i { background:var(--layer-warning) }
+.src-raw-error { margin:9px 0; color:var(--muted) }
+.src-raw-error > summary { cursor:pointer; font-size:11px }
+.src-raw-error > pre { margin:8px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font:10px/1.7 ui-monospace,Consolas,monospace }
 .src-movie-group { margin-top:20px; padding-top:17px; border-top:1px solid var(--line) }
 .src-issue { background:var(--layer-warning-bg); border:1px solid color-mix(in srgb,var(--layer-warning) 25%,transparent); border-radius:10px; margin-top:10px }
 .src-issue > summary { display:flex; align-items:center; gap:9px; min-height:63px; padding:10px 11px; list-style:none; cursor:pointer; color:var(--layer-warning) }

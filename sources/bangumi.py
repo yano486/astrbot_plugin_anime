@@ -274,7 +274,7 @@ class BangumiAdapter(SourceAdapter):
     async def fetch_movies(self, today: date) -> SourceResult:
         records: list[SourceRecord] = []
         years = [today.year] + ([today.year + 1] if today.month == 12 else [])
-        statuses: dict[str, str] = {}
+        failures: dict[str, str] = {}
         semaphore = asyncio.Semaphore(2)
 
         async def fetch_movie_month(year: int, month: int):
@@ -283,11 +283,11 @@ class BangumiAdapter(SourceAdapter):
 
         results = await asyncio.gather(*(fetch_movie_month(year, month) for year in years for month in range(1, 13)))
         for year, month, result in results:
-            statuses[f"{year}-{month:02d}"] = result.error if result.status == "error" else result.status
-            if result.status == "ok":
+            if result.status == "error":
+                failures[f"{year}-{month:02d}"] = result.error or "未返回具体原因"
+            elif result.status == "ok":
                 records.extend(record for record in result.records if record.item_type in ("movie", "ova"))
-        failures = {month: error for month, error in statuses.items() if error != "ok"}
-        if not records:
-            return SourceResult(self.name, status="error", error=f"no movie/OVA records returned; month failures: {failures}", source_url=self.base_url)
-        return SourceResult(self.name, records, self.base_url, "ok", f"partial month failures: {failures}" if failures else "")
+        error = "部分月份获取失败：" + "；".join(f"{month}：{reason}" for month, reason in failures.items()) if failures else ""
+        status = "ok" if records else "error" if failures else "empty"
+        return SourceResult(self.name, records, self.base_url, status, error)
 

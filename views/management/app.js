@@ -218,6 +218,28 @@ function sourceChoices() {
   window.AnimeControls?.refresh(select);
 }
 
+function sourceErrorDescription(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "来源请求失败，未返回具体原因。";
+  const months = [...new Set([...raw.matchAll(/\b(\d{4})-(0[1-9]|1[0-2])\b/g)]
+    .map(match => `${match[1]}年${Number(match[2])}月`))];
+  const reasons = [];
+  if (/timeout|timed\s*out|超时/i.test(raw)) reasons.push("请求超时，请稍后重试");
+  if (/ClientConnect(?:or|ion)|Cannot connect|connection (?:failed|refused|reset)|getaddrinfo|ENOTFOUND|ECONN(?:REFUSED|RESET)|NameResolution/i.test(raw)) reasons.push("无法连接数据源，请检查网络或代理设置");
+  for (const code of new Set([...raw.matchAll(/\bHTTP\s*([1-5]\d{2})\b/gi)].map(match => Number(match[1])))) {
+    const reason = code >= 500 ? "数据源服务暂时不可用"
+      : code === 429 ? "请求过于频繁，请稍后重试"
+      : code === 403 ? "数据源拒绝访问，请检查访问权限"
+      : code === 401 ? "身份验证未通过，请检查来源访问令牌"
+      : "数据源请求未成功";
+    reasons.push(`${reason}（HTTP ${code}）`);
+  }
+  if (/JSONDecodeError|ContentTypeError|invalid\s+(?:json|response|payload)/i.test(raw)) reasons.push("数据源返回的内容格式不正确");
+  if (!reasons.length && !months.length && /[\u3400-\u9fff]/u.test(raw)) return raw;
+  const description = reasons.length ? reasons.join("；") : "获取来源数据时发生错误，可展开原始错误查看详情";
+  return `${months.length ? `${months.join("、")}获取失败：` : ""}${description}。`;
+}
+
 function renderSources() {
   const container = $("#source-status");
   const groups = [
@@ -249,7 +271,7 @@ function renderSources() {
       list.append(row);
       if (problem) {
         const issue = glassMake("details", "src-issue");
-        issue.innerHTML = `<summary><span class="issue-icon" aria-hidden="true">!</span><span><strong>${safe(group.label)} · ${safe(name)} 未完整返回</strong><small>展开查看原因</small></span>${glassIcon('<path d="m6 9 6 6 6-6"/>')}</summary><div class="src-error-detail"><p>${safe(result.error || "来源请求失败，未返回具体原因。")}</p></div>`;
+        issue.innerHTML = `<summary><span class="issue-icon" aria-hidden="true">!</span><span><strong>${safe(group.label)} · ${safe(name)} 未完整返回</strong><small>展开查看原因</small></span>${glassIcon('<path d="m6 9 6 6 6-6"/>')}</summary><div class="src-error-detail"><p class="src-error-description">${safe(sourceErrorDescription(result.error))}</p>${result.error ? `<details class="src-raw-error"><summary>查看原始错误</summary><pre>${safe(result.error)}</pre></details>` : ""}</div>`;
         const rawUrls = name === "bgmlist" ? (result.source_url || "").split(",") : [result.source_url || ""];
         const sourceUrls = rawUrls.map(value => glassSafeHref(value.trim())).filter(Boolean);
         sourceUrls.forEach((sourceUrl, index) => {

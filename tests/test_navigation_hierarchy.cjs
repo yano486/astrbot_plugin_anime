@@ -53,7 +53,11 @@ async function main() {
     assert.match(await page.locator('.src-heading').innerText(), /1 个来源正常.*2 项需关注/s);
     assert.match(await page.locator('.src-movie-group').innerText(), /147/);
     await page.locator('.src-issue > summary').first().click();
-    assert.match(await page.locator('.src-error-detail').first().innerText(), /<img src=x/);
+    assert.match(await page.locator('.src-error-description').first().innerText(), /服务暂时不可用.*HTTP 503/);
+    assert.doesNotMatch(await page.locator('.src-error-description').first().innerText(), /<img src=x/);
+    assert.equal(await page.locator('.src-raw-error').first().getAttribute('open'), null);
+    await page.locator('.src-raw-error > summary').first().click();
+    assert.match(await page.locator('.src-raw-error pre').first().innerText(), /<img src=x/);
     assert.equal(await page.locator('#source-status img').count(), 0, 'upstream error must be escaped');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.r5-source-details').getAttribute('open'), null);
@@ -154,6 +158,47 @@ async function main() {
         }
       }
     }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    if (await page.locator('html').getAttribute('data-theme') !== 'dark') await page.locator('#toggle-theme').click();
+    for (const [status, count, label] of [['ok', 221, '正常'], ['empty', 0, '暂无数据']]) {
+      await control({ source_status: { bangumi: { status: 'ok', count: 293 } }, movie_source_status: {
+        bangumi: { status, count, error: '' },
+      } });
+      await page.reload();
+      await page.locator('.r5-source-details > summary').click();
+      assert.deepEqual(await page.locator('.src-state').allTextContents(), ['正常', label]);
+      assert.equal(await page.locator('.src-attention-dot, .src-issue').count(), 0);
+      if (output) await page.screenshot({ path: path.join(output, `sources-${status}-dark-1440.png`) });
+    }
+    const monthlyError = '部分月份获取失败：2027-10：HTTP 503；2027-11：TimeoutError: request timeout';
+    await control({ movie_source_status: { bangumi: { status: 'ok', count: 221, error: monthlyError } } });
+    await page.reload();
+    await page.locator('.r5-source-details > summary').click();
+    assert.equal(await page.locator('.src-movie-group .src-state').innerText(), '部分成功');
+    assert.equal(await page.locator('.src-attention-dot').count(), 1);
+    await page.locator('.src-issue > summary').click();
+    const description = await page.locator('.src-error-description').innerText();
+    assert.match(description, /2027年10月、2027年11月/);
+    assert.match(description, /请求超时/);
+    assert.match(description, /服务暂时不可用.*HTTP 503/);
+    if (output) await page.screenshot({ path: path.join(output, 'sources-partial-dark-1440.png') });
+    await page.locator('.src-raw-error > summary').click();
+    assert.equal(await page.locator('.src-raw-error pre').innerText(), monthlyError);
+    await page.setViewportSize({ width: 360, height: 900 });
+    await settle();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    const expandedBox = await page.locator('#source-status').boundingBox();
+    assert.ok(expandedBox.x >= -1 && expandedBox.x + expandedBox.width <= 361, JSON.stringify(expandedBox));
+    await page.locator('.src-raw-error pre').scrollIntoViewIfNeeded();
+    const rawBox = await page.locator('.src-raw-error pre').boundingBox();
+    assert.ok(rawBox.y >= expandedBox.y && rawBox.y + rawBox.height <= expandedBox.y + expandedBox.height + 1, JSON.stringify({ expandedBox, rawBox }));
+    if (output) await page.screenshot({ path: path.join(output, 'sources-partial-raw-dark-360.png') });
+    await control({ movie_source_status: { bangumi: { status: 'error', count: 0, error: 'HTTP 503' } } });
+    await page.reload();
+    await page.locator('.r5-source-details > summary').click();
+    assert.equal(await page.locator('.src-movie-group .src-state').innerText(), '失败');
+    assert.equal(await page.locator('.src-issue').count(), 1);
+    results.push('empty months never warn, all-empty is no data, genuine failures stay partial/failed with Chinese reasons and expandable originals');
     const monthlyUrls = ['09', '10', '11', '12'].map(month => `https://raw.githubusercontent.com/bangumi-data/bangumi-data/master/data/items/2026/${month}.json`);
     const queryUrl = 'https://yuc.wiki/?year=2026&season=autumn';
     await control({ source_status: {

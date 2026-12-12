@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Awaitable, Callable
 
 from ..core.diagnostics import get_plugin_logger
+from ..core.episodes import is_airing_within_episode_limit
 from ..core.models import AnimeItem, Subscription
 from ..core.schedule_utils import schedule_sort_key
 from ..core.time_utils import BJ, next_schedule_occurrence
@@ -86,6 +87,8 @@ class ReminderScheduler:
                 if item.item_type in ("movie", "ova") and movie_date_only and fixed_occurrence:
                     grace = timedelta(days=1)
                 occurrence = fixed_occurrence or next_schedule_occurrence(now - timedelta(minutes=sub.lead_minutes) - grace, schedule)
+                if not is_airing_within_episode_limit(item, schedule, occurrence):
+                    continue
                 lead_at = occurrence - timedelta(minutes=sub.lead_minutes)
                 reminders = (("on_time", occurrence),) if item.item_type in ("movie", "ova") else (("lead", lead_at), ("on_time", occurrence))
                 for kind, due_at in reminders:
@@ -116,6 +119,8 @@ class ReminderScheduler:
                                 item, schedule, kind, occurrence, movie_date_only,
                                 preferences.get("display_timezone", "Asia/Shanghai"),
                                 preferences.get("message_templates", {}),
+                                lead_minutes=sub.lead_minutes,
+                                target=target.get("display_name") or sub.target_id,
                             )
                             success = await self.deliver(sub.target_id, message)
                     except Exception:
@@ -149,6 +154,9 @@ class ReminderScheduler:
         date_only: bool = False,
         display_timezone: str = "Asia/Shanghai",
         template_overrides: dict[str, str] | None = None,
+        *,
+        lead_minutes: int | None = None,
+        target: str = "",
     ) -> str:
         from ..rendering.formatters import format_reminder
 
@@ -162,9 +170,10 @@ class ReminderScheduler:
                 date_only,
                 display_timezone,
                 template_overrides,
+                target=target,
             )
         template_key = "reminder_lead" if kind == "lead" else "reminder_on_time"
-        return format_reminder(item, schedule, "即将播出" if kind == "lead" else "按时开播", display_timezone, template_key, template_overrides)
+        return format_reminder(item, schedule, "即将播出" if kind == "lead" else "按时开播", display_timezone, template_key, template_overrides, lead_minutes=lead_minutes, target=target)
 
 
 def _release_occurrence(value: str, timezone_name: str = "Asia/Shanghai") -> datetime | None:

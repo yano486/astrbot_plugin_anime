@@ -10,6 +10,56 @@ from astrbot_plugin_anime.web.api import AnimeWebAPI
 
 
 class WebApiIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unchanged_legacy_template_cannot_block_unrelated_preferences(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = JsonStore(Path(directory) / "state.json")
+            legacy = "Movie {title}|{beijing_time}|{lead_minutes}"
+            store.set_preferences({"message_templates": {"movie_reminder": legacy}})
+            store.save()
+            plugin = type("Plugin", (), {"store": store})()
+            api = AnimeWebAPI(plugin)
+            for payload in ({"display_timezone": "Asia/Tokyo"}, {"message_templates": {"movie_reminder": legacy}}):
+                status, body = await api.execute("preferences", "POST", {}, payload)
+                self.assertEqual(status, 200, body)
+                self.assertEqual(body["preferences"]["message_templates"]["movie_reminder"], legacy)
+            status, body = await api.execute("preferences", "POST", {}, {"message_templates": {"movie_reminder": legacy + "{subscriptions}"}})
+            self.assertEqual(status, 400)
+            self.assertEqual(JsonStore(store.path).get_preferences()["message_templates"]["movie_reminder"], legacy)
+
+    async def test_weekday_filter_uses_the_configured_display_timezone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = JsonStore(Path(directory) / "state.json")
+            store.set_items([AnimeItem("midnight", "Midnight", season="2026-10", item_type="tv", schedules=[Schedule(1, 0, 30, "00:30", "fixture")])])
+            plugin = type("Plugin", (), {"store": store, "current_season": lambda self: "2026-10"})()
+            api = AnimeWebAPI(plugin)
+            for timezone, visible_day, hidden_day in (("Asia/Shanghai", "7", "1"), ("Asia/Tokyo", "1", "7")):
+                store.set_preferences({"display_timezone": timezone})
+                status, body = await api.execute("items", "GET", {"weekday": visible_day})
+                self.assertEqual((status, body["count"]), (200, 1))
+                status, body = await api.execute("items", "GET", {"weekday": hidden_day})
+                self.assertEqual((status, body["count"]), (200, 0))
+
+    async def test_movie_card_test_uses_saved_release_date_override(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = JsonStore(Path(directory) / "state.json")
+            store.set_movie_items([AnimeItem("movie:1", "Movie", item_type="movie", release_date="2026-12-20")])
+            store.set_movie_release_override("movie:1", "2026-12-25")
+            store.upsert_target(Target("group:local", whitelisted=True, subscribed=True))
+            store.set_subscription(Subscription("group:local", "movie:1"))
+            dates = []
+
+            class Plugin:
+                async def _deliver_card(self, target, item, mode, **options):
+                    dates.append(item.release_date)
+                    return True
+
+            plugin = Plugin()
+            plugin.store = store
+            status, _ = await AnimeWebAPI(plugin).execute("test-push", "POST", {}, {"target_id": "group:local", "kind": "update_card", "anime_key": "movie:1"})
+            self.assertEqual(status, 200)
+            self.assertEqual(dates, ["2026-12-25"])
+            self.assertEqual(store.get_movie_items()[0].release_date, "2026-12-20")
+
     async def test_card_tests_cannot_use_another_targets_or_disabled_subscription(self):
         with tempfile.TemporaryDirectory() as directory:
             store = JsonStore(Path(directory) / "state.json")

@@ -8,6 +8,7 @@ from pathlib import Path
 from astrbot_plugin_anime.core.models import AnimeItem, Episode, SourceRecord, Schedule
 from astrbot_plugin_anime.services.refresh import RefreshService
 from astrbot_plugin_anime.sources.base import SourceResult
+from astrbot_plugin_anime.sources.bangumi import BangumiAdapter
 from astrbot_plugin_anime.core.store import JsonStore
 
 
@@ -145,6 +146,66 @@ class RefreshTests(unittest.TestCase):
             item = store.get_items()[0]
             self.assertEqual(item.schedules[0].source, "yuc")
             self.assertEqual((item.schedules[0].hour, item.schedules[0].minute), (22, 0))
+
+
+class ChapterRefreshTests(unittest.IsolatedAsyncioTestCase):
+    async def test_chapter_failure_preserves_saved_data_and_reports_partial_source(self):
+        from aiohttp import ClientSession, web
+        from aiohttp.test_utils import TestServer
+
+        chapter_status = 503
+
+        async def subjects(request):
+            records = [
+                {"id": number, "type": 2, "platform": "TV", "name": f"Test {number}", "date": "2026-10-06"}
+                for number in (1, 2, 3)
+            ] if request.query["month"] == "10" else []
+            return web.json_response({"data": records, "total": len(records)})
+
+        async def episodes(request):
+            subject_id = int(request.query["subject_id"])
+            status = 200 if subject_id == 2 else chapter_status
+            count = 14 if subject_id == 2 else 15
+            return web.json_response({"data": [{"sort": number, "type": 0} for number in range(1, count + 1)], "total": count}, status=status)
+
+        app = web.Application()
+        app.router.add_get("/subjects", subjects)
+        app.router.add_get("/episodes", episodes)
+        async with TestServer(app) as server, ClientSession() as session:
+            with tempfile.TemporaryDirectory() as directory:
+                store = JsonStore(Path(directory) / "state.json")
+                schedule = Schedule(2, 22, 0, "22:00", "yuc", start_date="2026-10-06")
+                store.set_items([
+                    AnimeItem(f"bangumi:{number}", f"Test {number}", season="2026-10", item_type="tv", sources=["bangumi", "yuc"], schedules=[schedule], episode_count=count, episodes=chapters)
+                    for number, count, chapters in (
+                        (1, 13, [Episode(number) for number in range(1, 14)]),
+                        (2, 12, [Episode(number) for number in range(1, 13)]),
+                        (3, 26, []),
+                    )
+                ])
+                bangumi = BangumiAdapter(session)
+                bangumi.base_url = str(server.make_url("/subjects"))
+                bangumi.episodes_url = str(server.make_url("/episodes"))
+                service = RefreshService(session, store, [bangumi, FakeAdapter(SourceResult("yuc", [
+                    SourceRecord("yuc", f"Test {number}", bangumi_id=number, season="2026-10", schedules=[schedule])
+                    for number in (1, 2, 3)
+                ]))])
+
+                result = await service.refresh("2026-10")
+                saved = {item.key: item for item in JsonStore(store.path).get_items()}
+                self.assertEqual(saved["bangumi:1"].episode_count, 13)
+                self.assertEqual(len(saved["bangumi:1"].episodes), 13)
+                self.assertEqual(saved["bangumi:2"].episode_count, 14)
+                self.assertEqual(saved["bangumi:3"].episode_count, 26)
+                self.assertEqual(result["sources"]["bangumi"]["status"], "error")
+                self.assertIn("503", result["sources"]["bangumi"]["error"])
+
+                chapter_status = 200
+                result = await service.refresh("2026-10")
+                saved = {item.key: item for item in store.get_items()}
+                self.assertEqual(saved["bangumi:1"].episode_count, 15)
+                self.assertEqual(saved["bangumi:3"].episode_count, 15)
+                self.assertEqual(result["sources"]["bangumi"]["status"], "ok")
 
 
 if __name__ == "__main__":

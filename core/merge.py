@@ -164,6 +164,7 @@ def merge_records(records: list[SourceRecord], schedule_source: str = "earliest"
         studios = set()
         episode_counts = set()
         bangumi_episode_counts = set()
+        confirmed_episode_counts = set()
         release_dates = set()
         episodes_by_number = {}
         for record in group:
@@ -179,6 +180,8 @@ def merge_records(records: list[SourceRecord], schedule_source: str = "earliest"
                 studios.add(record.studio)
             if record.episode_count:
                 episode_counts.add(record.episode_count)
+                if record.episode_count_confirmed:
+                    confirmed_episode_counts.add(record.episode_count)
             if record.source == "bangumi" and record.episodes:
                 regular_numbers = [episode.number for episode in record.episodes if episode.number > 0]
                 if regular_numbers:
@@ -192,7 +195,13 @@ def merge_records(records: list[SourceRecord], schedule_source: str = "earliest"
                 source_urls[record.source] = record.source_url
         unique_schedules, schedule_note = unify_schedules(schedules, schedule_source)
         key = f"bangumi:{first.bangumi_id}" if first.bangumi_id is not None else f"title:{normalize_title(first.title)}"
-        if bangumi_episode_counts:
+        confirmed_total = False
+        if confirmed_episode_counts:
+            episode_count = next(iter(confirmed_episode_counts)) if len(confirmed_episode_counts) == 1 else None
+            confirmed_total = episode_count is not None and not any(number > episode_count for number, _ in episodes_by_number)
+            if not confirmed_total and episode_count is not None:
+                episode_count = max((number for number, _ in episodes_by_number), default=episode_count)
+        elif bangumi_episode_counts:
             episode_count = next(iter(bangumi_episode_counts)) if len(bangumi_episode_counts) == 1 else None
         else:
             episode_count = next(iter(episode_counts)) if len(episode_counts) == 1 else None
@@ -217,6 +226,7 @@ def merge_records(records: list[SourceRecord], schedule_source: str = "earliest"
                 platforms=sorted(platforms),
                 studios=sorted(studios),
                 episode_count=episode_count,
+                episode_count_confirmed=confirmed_total,
                 release_date=next(iter(release_dates)) if len(release_dates) == 1 else "",
                 episodes=sorted(episodes_by_number.values(), key=lambda episode: episode.number),
                 data_status=_status(unique_schedules),

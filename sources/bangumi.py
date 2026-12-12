@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date
+from time import monotonic
 from typing import Any
 from urllib.parse import urlsplit, urlencode
 
@@ -18,14 +19,15 @@ def parse_bangumi_episodes(payload: dict[str, Any] | list[dict[str, Any]]) -> li
     values = payload.get("data", []) if isinstance(payload, dict) else payload
     episodes: list[Episode] = []
     for item in values or []:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or item.get("type", 0) not in (0, "0"):
             continue
         try:
-            number = int(item.get("sort", 0))
+            sort = float(item.get("sort", 0))
         except (TypeError, ValueError):
             continue
-        if number <= 0:
+        if not sort.is_integer() or sort <= 0:
             continue
+        number = int(sort)
         episodes.append(Episode(
             number=number,
             airdate=str(item.get("airdate", ""))[:10],
@@ -91,6 +93,10 @@ def parse_bangumi_payload(
             item_type = "movie"
         else:
             item_type = "unknown"
+        # eps is the declared regular total; total_episodes counts DB entries,
+        # including specials and incompletely entered chapter lists.
+        raw_count = item.get("eps")
+        declared_count = int(raw_count) if str(raw_count or "").isdigit() and int(raw_count) > 0 else None
         records.append(
             SourceRecord(
                 source="bangumi",
@@ -111,6 +117,8 @@ def parse_bangumi_payload(
                 detail_url=str(item.get("url", "")),
                 source_url=source_url,
                 release_date=str(item.get("date", ""))[:10],
+                episode_count=declared_count,
+                episode_count_confirmed=declared_count is not None,
             )
         )
     return records
@@ -120,13 +128,14 @@ class BangumiAdapter(SourceAdapter):
     name = "bangumi"
     base_url = "https://api.bgm.tv/v0/subjects"
     episodes_url = "https://api.bgm.tv/v0/episodes"
+    episode_cache_ttl = 3600
 
     def __init__(self, session: Any = None, api_token: str = "", proxy_url: Any = ""):
         super().__init__(session)
         self.api_token = api_token.strip()
         self.exclude_r18 = False
         self.proxy_url = normalize_proxy_url(proxy_url)
-        self._episode_cache: dict[int, list[Episode]] = {}
+        self._episode_cache: dict[int, tuple[float, list[Episode]]] = {}
 
     def _headers(self) -> dict[str, str]:
         headers = {"User-Agent": "yano486/astrbot_plugin_anime/0.2 (https://github.com/yano486/astrbot_plugin_anime)"}
@@ -138,37 +147,52 @@ class BangumiAdapter(SourceAdapter):
         """Fetch BGM's chapter list; its timestamps never replace our airing schedule."""
         if self.session is None or not subject_id:
             return []
-        if subject_id in self._episode_cache:
-            return list(self._episode_cache[subject_id])
+        cached = self._episode_cache.get(subject_id)
+        if cached and monotonic() - cached[0] < self.episode_cache_ttl:
+            return list(cached[1])
         episodes: list[Episode] = []
         offset = 0
+        total = 0
         while offset < 500:
-            query = urlencode({"subject_id": subject_id, "limit": 100, "offset": offset})
+            query = urlencode({"subject_id": subject_id, "type": 0, "limit": 100, "offset": offset})
             url = f"{self.episodes_url}?{query}"
             request_kwargs = {"proxy": self.proxy_url} if self.proxy_url else {}
             async with self.session.get(url, headers=self._headers(), **request_kwargs) as response:
                 if response.status != 200:
                     raise RuntimeError(f"Bangumi episode request failed: HTTP {response.status}")
                 payload = await response.json()
-            batch = parse_bangumi_episodes(payload)
+            raw_values = payload.get("data", []) if isinstance(payload, dict) else payload
+            if not isinstance(raw_values, list):
+                raise RuntimeError("Bangumi episode response must contain a chapter list")
+            batch = parse_bangumi_episodes(raw_values)
             episodes.extend(batch)
             try:
-                total = int(payload.get("total", len(episodes))) if isinstance(payload, dict) else len(episodes)
+                page_total = int(payload.get("total", offset + len(raw_values))) if isinstance(payload, dict) else offset + len(raw_values)
             except (TypeError, ValueError):
-                total = len(episodes)
-            offset += 100
-            if not batch or offset >= total:
+                page_total = offset + len(raw_values)
+            # A later empty or malformed page cannot erase an earlier total.
+            total = max(total, page_total, offset + len(raw_values))
+            if not raw_values and offset < total:
+                raise RuntimeError(f"Bangumi episode response incomplete: {offset}/{total}")
+            offset += len(raw_values)
+            if not raw_values or offset >= total:
                 break
-        self._episode_cache[subject_id] = list(episodes)
+        if offset < total:
+            raise RuntimeError(f"Bangumi episode response incomplete: {offset}/{total}")
+        if episodes:
+            self._episode_cache[subject_id] = (monotonic(), list(episodes))
+        else:
+            self._episode_cache.pop(subject_id, None)
         return episodes
 
-    async def _attach_episodes(self, records: list[SourceRecord]) -> None:
+    async def _attach_episodes(self, records: list[SourceRecord]) -> dict[int, str]:
         records_by_subject: dict[int, list[SourceRecord]] = {}
         for record in records:
             if record.bangumi_id is None or record.item_type not in {"tv", "web"}:
                 continue
             records_by_subject.setdefault(record.bangumi_id, []).append(record)
         semaphore = asyncio.Semaphore(4)
+        errors: dict[int, str] = {}
 
         async def fetch_one(subject_id: int, subject_records: list[SourceRecord]) -> None:
             async with semaphore:
@@ -177,11 +201,18 @@ class BangumiAdapter(SourceAdapter):
                     for record in subject_records:
                         record.episodes = list(episodes)
                         regular_numbers = [episode.number for episode in episodes if episode.number > 0]
-                        record.episode_count = max(regular_numbers, default=None)
+                        chapter_count = max(regular_numbers, default=None)
+                        if not record.episode_count_confirmed:
+                            record.episode_count = chapter_count
+                        elif chapter_count and chapter_count > record.episode_count:
+                            record.episode_count = chapter_count
+                            record.episode_count_confirmed = False
                 except Exception as exc:
+                    errors[subject_id] = f"{type(exc).__name__}: {exc}"
                     logger.warning("[anime] BGM 章节获取失败 subject=%s：%s", subject_id, exc)
 
         await asyncio.gather(*(fetch_one(subject_id, subject_records) for subject_id, subject_records in records_by_subject.items()))
+        return errors
 
     async def fetch_month(self, year: int, month: int, season: str | None = None) -> SourceResult:
         if self.session is None:
@@ -235,11 +266,10 @@ class BangumiAdapter(SourceAdapter):
             if result.status == "ok":
                 records.extend(result.records)
         failures = {period: error for period, error in statuses.items() if error not in {"ok", "empty"}}
+        episode_errors = await self._attach_episodes(records)
         if failures:
-            await self._attach_episodes(records)
-            return SourceResult(self.name, records, self.base_url, "error", f"monthly query failures: {failures}")
-        await self._attach_episodes(records)
-        return SourceResult(self.name, records, self.base_url, "ok" if records else "empty")
+            return SourceResult(self.name, records, self.base_url, "error", f"monthly query failures: {failures}", episode_errors=episode_errors)
+        return SourceResult(self.name, records, self.base_url, "ok" if records else "empty", episode_errors=episode_errors)
 
     async def fetch_movies(self, today: date) -> SourceResult:
         records: list[SourceRecord] = []

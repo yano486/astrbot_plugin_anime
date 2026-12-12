@@ -48,6 +48,24 @@ class PushTableTests(unittest.TestCase):
         rows = upcoming_movies([movie, ova, old], date(2026, 12, 1))
         self.assertEqual({row.item.key for row in rows}, {"m", "o"})
 
+    def test_date_less_extended_clock_is_included_in_the_correct_daily_window(self):
+        self.item.schedules[0].start_date = ""
+        rows = airings_between([self.item], datetime(2026, 12, 8, tzinfo=ZoneInfo("Asia/Shanghai")), datetime(2026, 12, 9, tzinfo=ZoneInfo("Asia/Shanghai")))
+        self.assertEqual([row.at.isoformat() for row in rows], ["2026-12-08T00:30:00+08:00"])
+
+    def test_date_less_sunday_japan_slot_is_included_at_the_end_of_beijing_week(self):
+        self.item.schedules = [Schedule(1, 0, 30, "00:30", "fixture")]
+        rows = airings_between([self.item], datetime(2026, 12, 13, tzinfo=ZoneInfo("Asia/Shanghai")), datetime(2026, 12, 14, tzinfo=ZoneInfo("Asia/Shanghai")))
+        self.assertEqual([row.at.isoformat() for row in rows], ["2026-12-13T23:30:00+08:00"])
+
+    def test_confirmed_episode_total_bounds_tables_but_incomplete_chapters_do_not(self):
+        self.item.episode_count = 12
+        self.item.episode_count_confirmed = True
+        start, end = datetime(2027, 1, 5, tzinfo=ZoneInfo("Asia/Shanghai")), datetime(2027, 1, 6, tzinfo=ZoneInfo("Asia/Shanghai"))
+        self.assertEqual(airings_between([self.item], start, end), [])
+        self.item.episode_count_confirmed = False
+        self.assertEqual(len(airings_between([self.item], start, end)), 1)
+
     def test_weekly_schedule_can_render_as_day_bands(self) -> None:
         from astrbot_plugin_anime.rendering.push_tables import render_weekly_image
 

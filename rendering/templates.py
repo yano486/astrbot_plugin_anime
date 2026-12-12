@@ -5,11 +5,11 @@ from typing import Any, Mapping
 
 
 _COMMON = {
-    "title", "item_type", "reminder_label", "beijing_time", "japan_time",
-    "display_time", "source", "schedule_note", "weekday", "raw_time",
-    "lead_minutes", "release_date", "release_timezone", "target", "count",
-    "failed_sources", "subscriptions",
+    "title", "item_type", "reminder_label", "source", "schedule_note", "target",
 }
+_TV_VARIABLES = _COMMON | {"beijing_time", "japan_time", "display_time", "weekday", "raw_time", "lead_minutes"}
+_MOVIE_VARIABLES = _COMMON | {"release_date", "release_timezone"}
+_LEGACY_NOTIFICATION_VARIABLES = _TV_VARIABLES | _MOVIE_VARIABLES | {"count", "failed_sources", "subscriptions"}
 
 VARIABLE_DESCRIPTIONS = {
     "title": "动画名称",
@@ -51,9 +51,9 @@ TEMPLATE_DEFINITIONS: dict[str, dict[str, Any]] = {
     "list_empty": {"label": "\u8ba2\u9605\u5217\u8868\u4e3a\u7a7a", "description": "\u8ba2\u9605\u5217\u8868\u6ca1\u6709\u542f\u7528\u4f5c\u54c1\u65f6\u7684\u56de\u590d", "variables": ()},
     "list_result": {"label": "\u8ba2\u9605\u5217\u8868", "description": "\u5c55\u793a\u5f53\u524d\u4f1a\u8bdd\u8ba2\u9605\u65f6\u7684\u56de\u590d", "variables": ("subscriptions",)},
     "refresh_result": {"label": "\u5237\u65b0\u7ed3\u679c", "description": "\u7ba1\u7406\u5458\u5237\u65b0\u756a\u7ec4\u540e\u7684\u56de\u590d", "variables": ("count", "failed_sources")},
-    "reminder_lead": {"label": "\u63d0\u524d\u63d0\u9192", "description": "TV/WEB \u52a8\u753b\u63d0\u524d\u63d0\u9192\u6587\u672c", "variables": tuple(sorted(_COMMON))},
-    "reminder_on_time": {"label": "\u6309\u65f6\u64ad\u51fa", "description": "TV/WEB \u52a8\u753b\u6309\u65f6\u64ad\u51fa\u6587\u672c", "variables": tuple(sorted(_COMMON))},
-    "movie_reminder": {"label": "\u5267\u573a\u7248/OVA\u63d0\u9192", "description": "\u5267\u573a\u7248\u548c OVA \u4e0a\u6620\u65e5\u671f\u63d0\u9192\u6587\u672c", "variables": tuple(sorted(_COMMON))},
+    "reminder_lead": {"label": "\u63d0\u524d\u63d0\u9192", "description": "TV/WEB \u52a8\u753b\u63d0\u524d\u63d0\u9192\u6587\u672c", "variables": tuple(sorted(_TV_VARIABLES))},
+    "reminder_on_time": {"label": "\u6309\u65f6\u64ad\u51fa", "description": "TV/WEB \u52a8\u753b\u6309\u65f6\u64ad\u51fa\u6587\u672c", "variables": tuple(sorted(_TV_VARIABLES))},
+    "movie_reminder": {"label": "\u5267\u573a\u7248/OVA\u63d0\u9192", "description": "\u5267\u573a\u7248\u548c OVA \u4e0a\u6620\u65e5\u671f\u63d0\u9192\u6587\u672c", "variables": tuple(sorted(_MOVIE_VARIABLES))},
     "test_message": {"label": "\u6d4b\u8bd5\u6d88\u606f", "description": "WebUI \u6587\u5b57\u63a8\u9001\u6d4b\u8bd5\u6587\u672c", "variables": ()},
     "image_error": {"label": "\u56fe\u7247\u751f\u6210\u5931\u8d25", "description": "\u56fe\u7247\u8868\u751f\u6210\u5931\u8d25\u65f6\u7684\u56de\u590d", "variables": ("error",)},
 }
@@ -125,7 +125,7 @@ def _placeholder_names(template: str) -> set[str]:
         raise ValueError("invalid template syntax") from exc
 
 
-def validate_message_templates(value: Any) -> dict[str, str]:
+def validate_message_templates(value: Any, *, previous_templates: Mapping[str, str] | None = None, allow_legacy_variables: bool = False) -> dict[str, str]:
     if value is None:
         return {}
     if not isinstance(value, dict):
@@ -138,6 +138,10 @@ def validate_message_templates(value: Any) -> dict[str, str]:
             raise ValueError(f"template {key} must be a string of at most 4000 characters")
         names = _placeholder_names(template)
         allowed = set(TEMPLATE_DEFINITIONS[key]["variables"])
+        if key in {"reminder_lead", "reminder_on_time", "movie_reminder"} and (
+            allow_legacy_variables or template == (previous_templates or {}).get(key)
+        ):
+            allowed |= _LEGACY_NOTIFICATION_VARIABLES
         unknown = names - allowed
         if unknown:
             raise ValueError(f"unknown variable in {key}: {sorted(unknown)[0]}")
@@ -149,8 +153,14 @@ def render_template(key: str, values: Mapping[str, Any] | None = None, overrides
     if key not in DEFAULT_MESSAGE_TEMPLATES:
         raise ValueError(f"unknown template key: {key}")
     template = (overrides or {}).get(key, DEFAULT_MESSAGE_TEMPLATES[key])
-    validate_message_templates({key: template})
-    return template.format_map(template_context(values))
+    # Historical templates keep their text. Variables that never had context
+    # remain optional, but new/edited templates use the current metadata.
+    validate_message_templates({key: template}, allow_legacy_variables=True)
+    context = dict.fromkeys(TEMPLATE_DEFINITIONS[key]["variables"], "")
+    if key in {"reminder_lead", "reminder_on_time", "movie_reminder"}:
+        context.update(dict.fromkeys(_LEGACY_NOTIFICATION_VARIABLES, ""))
+    context.update(template_context(values))
+    return template.format_map(context)
 
 
 def template_definitions() -> list[dict[str, Any]]:

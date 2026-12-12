@@ -31,6 +31,8 @@ astrbot_plugin_anime/
 - 管理页页面结构在 `views/management/index.html`，整体与页面样式在 `style.css`，业务数据加载、渲染及页面切换在 `app.js`；可访问下拉框和日期控件在 `controls.js`，AstrBot 内嵌页 API 适配在 `bridge.js`。
 - 独立 WebUI 的页面、静态资源、登录会话和 API 路由服务在 `web/server.py`；业务 API 路由与处理在 `web/api.py`。
 - 各来源的请求和解析在 `sources/`，刷新与旧数据保留逻辑在 `services/refresh.py`。
+- Bangumi 章节缓存和逐作品失败信息在 `sources/bangumi.py`、`sources/base.py`，刷新时仅为失败作品保留旧章节；目录请求失败另行保留来源排期。
+- 集数映射和已确认总集数的排期边界在 `core/episodes.py`，数据字段在 `core/models.py`；提醒调度和每日/每周表共用此边界，不使用 Bangumi 章节日期推算播出时间。
 - 每日、每周番组表的定时发送在 `services/table_scheduler.py`。
 
 ## 测试

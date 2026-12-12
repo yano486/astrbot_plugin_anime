@@ -10,7 +10,8 @@ from typing import Iterable
 from zoneinfo import ZoneInfo
 
 from ..core.models import AnimeItem, Schedule
-from ..core.time_utils import BJ, JST
+from ..core.episodes import is_airing_within_episode_limit
+from ..core.time_utils import BJ, JST, next_schedule_occurrence
 from .card_layouts import render_notice, render_table
 
 
@@ -72,14 +73,7 @@ def airings_between(items: Iterable[AnimeItem], start: datetime, end: datetime) 
             first = _first_occurrence(schedule)
             if first is None:
                 # Date-less weekly records can still be placed into the requested calendar window.
-                local_start = start.astimezone(JST)
-                day_offset = (schedule.weekday - local_start.isoweekday()) % 7
-                candidate_day = local_start.date() + timedelta(days=day_offset)
-                local_minutes = (schedule.hour % 24) * 60 + schedule.minute
-                jst_dt = datetime.combine(candidate_day, time(local_minutes // 60, local_minutes % 60), JST)
-                if schedule.hour >= 24:
-                    jst_dt += timedelta(days=schedule.hour // 24)
-                first = jst_dt.astimezone(BJ)
+                first = next_schedule_occurrence(start - timedelta(microseconds=1), schedule)
                 interval = max(1, schedule.interval_days or 7)
                 while first < start:
                     first += timedelta(days=interval)
@@ -96,6 +90,8 @@ def airings_between(items: Iterable[AnimeItem], start: datetime, end: datetime) 
                 while candidate < start:
                     candidate += timedelta(days=interval)
             while candidate < end:
+                if not is_airing_within_episode_limit(item, schedule, candidate):
+                    break
                 rows[(item.key, candidate)] = Airing(item, schedule, candidate)
                 candidate += timedelta(days=interval)
     return sorted(rows.values(), key=lambda row: (row.at, row.item.title_cn or row.item.title))

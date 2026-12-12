@@ -41,6 +41,39 @@ class FakeStore:
 
 
 class SchedulerTests(unittest.TestCase):
+    def test_confirmed_final_episode_stops_reminders_without_using_bgm_airdate(self):
+        item = AnimeItem("finite", "Finite", item_type="tv", episode_count=12, schedules=[Schedule(2, 22, 0, "22:00", "fixture", start_date="2026-10-06")])
+        item.episode_count_confirmed = True
+        store = FakeStore(item, Subscription("group:finite", item.key, lead_minutes=15))
+        delivered = []
+
+        async def deliver(target, message):
+            delivered.append(message)
+            return True
+
+        scheduler = ReminderScheduler(store, deliver)
+        self.assertEqual(asyncio.run(scheduler.check_once(datetime(2026, 12, 22, 20, 45, tzinfo=ZoneInfo("Asia/Shanghai")))), 1)
+        self.assertEqual(asyncio.run(scheduler.check_once(datetime(2027, 1, 5, 20, 45, tzinfo=ZoneInfo("Asia/Shanghai")))), 0)
+        item.episode_count_confirmed = False
+        self.assertEqual(asyncio.run(scheduler.check_once(datetime(2027, 1, 5, 20, 45, tzinfo=ZoneInfo("Asia/Shanghai")))), 1)
+        self.assertEqual(len(delivered), 2)
+
+    def test_custom_reminder_variables_receive_subscription_and_target_context(self):
+        item = AnimeItem("variables", "Test", item_type="tv", schedules=[Schedule(2, 22, 0, "22:00", "fixture")])
+        store = FakeStore(item, Subscription("group:variables", item.key, lead_minutes=15))
+        store.state["targets"]["group:variables"]["display_name"] = "测试群"
+        store.get_preferences = lambda: {"push_mode": "text", "message_templates": {"reminder_lead": "{target}|{lead_minutes}|{title}"}}
+        messages = []
+
+        async def deliver(target, message):
+            messages.append(message)
+            return True
+
+        count = asyncio.run(ReminderScheduler(store, deliver).check_once(datetime(2026, 11, 3, 20, 45, tzinfo=ZoneInfo("Asia/Shanghai"))))
+        self.assertEqual(count, 1)
+        self.assertEqual(messages, ["测试群|15|Test"])
+        self.assertEqual(len(store.state["receipts"]), 1)
+
     def test_scheduled_card_renders_episode_without_matching_bangumi_chapter(self):
         schedule = Schedule(
             weekday=2,

@@ -69,6 +69,7 @@ class SourceRecord:
     episode_count: int | None = None
     release_date: str = ""
     episodes: list[Episode] = field(default_factory=list)
+    episode_count_confirmed: bool = False
 
 
 @dataclass
@@ -97,6 +98,7 @@ class AnimeItem:
     data_status: str = "partial"
     schedule_note: str = ""
     updated_at: str = ""
+    episode_count_confirmed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         value = asdict(self)

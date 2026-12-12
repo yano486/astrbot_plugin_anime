@@ -71,7 +71,7 @@ function periodOptions(type, items = state.items, now = new Date()) {
   const years = new Set();
   for (const item of items || []) {
     if (type && item.item_type !== type) continue;
-    const rawYear = isMovie(item) ? item.release_date?.slice(0, 4) : item.season?.slice(0, 4);
+    const rawYear = isMovie(item) ? movieReleaseValue(item).slice(0, 4) : item.season?.slice(0, 4);
     if (/^\d{4}$/.test(rawYear || "")) years.add(rawYear);
   }
   years.add(String(now.getFullYear()));
@@ -99,12 +99,15 @@ function matchesCatalogPeriod(item, type, period) {
   if (mode === "broadcast") {
     const periods = periodsForSelection(type, period);
     if (isMovie(item)) {
-      const release = item.release_date || "";
-      return periods.some(value => release.startsWith(value));
+      const release = movieReleaseValue(item);
+      const month = Number(release.slice(5, 7));
+      if (!release || month < 1 || month > 12) return false;
+      const quarter = `${release.slice(0, 4)}-${String(Math.floor((month - 1) / 3) * 3 + 1).padStart(2, "0")}`;
+      return periods.includes(quarter);
     }
     return periods.includes(item.season);
   }
-  const year = isMovie(item) ? item.release_date?.slice(0, 4) : item.season?.slice(0, 4);
+  const year = isMovie(item) ? movieReleaseValue(item).slice(0, 4) : item.season?.slice(0, 4);
   return year === period;
 }
 
@@ -183,22 +186,24 @@ function movieReleaseValue(item) {
   return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : "";
 }
 
-function firstTime(item, timezone = state.preferences.display_timezone) {
-  if (!item.schedules?.length) return "时间待定";
-  const s = item.schedules[0];
+function scheduleDisplayTime(s, timezone = state.preferences.display_timezone) {
   const offset = timezone === "Asia/Shanghai" ? -60 : 0;
   const total = s.hour * 60 + s.minute + offset;
   const dayShift = Math.floor(total / (24 * 60));
   const clock = ((total % (24 * 60)) + (24 * 60)) % (24 * 60);
   const day = (((s.weekday - 1 + dayShift) % 7) + 7) % 7;
+  return {weekday: day + 1, clock: `${String(Math.floor(clock / 60)).padStart(2,"0")}:${String(clock % 60).padStart(2,"0")}`};
+}
+
+function firstTime(item, timezone = state.preferences.display_timezone) {
+  if (!item.schedules?.length) return "时间待定";
+  const s = item.schedules[0];
+  const display = scheduleDisplayTime(s, timezone);
+  const secondary = timezone === "Asia/Shanghai" ? "Asia/Tokyo" : "Asia/Shanghai";
+  const source = scheduleDisplayTime(s, secondary);
   const zoneName = timezone === "Asia/Shanghai" ? "北京" : "日本";
   const sourceName = timezone === "Asia/Shanghai" ? "日本" : "北京";
-  const sourceOffset = timezone === "Asia/Shanghai" ? 0 : -60;
-  const sourceTotal = s.hour * 60 + s.minute + sourceOffset;
-  const sourceShift = Math.floor(sourceTotal / (24 * 60));
-  const sourceClock = ((sourceTotal % (24 * 60)) + (24 * 60)) % (24 * 60);
-  const sourceDay = (((s.weekday - 1 + sourceShift) % 7) + 7) % 7;
-  return `${zoneName} 周${"一二三四五六日"[day]} ${String(Math.floor(clock / 60)).padStart(2,"0")}:${String(clock % 60).padStart(2,"0")} → ${sourceName} 周${"一二三四五六日"[sourceDay]} ${String(Math.floor(sourceClock / 60)).padStart(2,"0")}:${String(sourceClock % 60).padStart(2,"0")}`;
+  return `${zoneName} 周${"一二三四五六日"[display.weekday - 1]} ${display.clock} → ${sourceName} 周${"一二三四五六日"[source.weekday - 1]} ${source.clock}`;
 }
 
 function sourceChoices() {
@@ -288,7 +293,7 @@ function render() {
     if (region === "mixed" && item.region !== "mixed") return false;
     if (region === "unknown" && !["unknown", "mixed"].includes(item.region)) return false;
     if (!matchesCatalogType(item.item_type, type)) return false;
-    if (weekday && !movie && !(item.schedules || []).some(s => s.weekday === weekday)) return false;
+    if (weekday && !movie && !(item.schedules || []).some(s => scheduleDisplayTime(s).weekday === weekday)) return false;
     if (!matchesAdaptationType(item, adaptationType)) return false;
     if (!matchesCatalogPeriod(item, type, period)) return false;
     if (source && !(item.sources || []).includes(source)) return false;
@@ -319,7 +324,7 @@ function render() {
     const timing = movie
       ? `<div class="movie-release"><label>上映日期</label><div class="date-field"><input class="release-at" type="hidden" value="${safe(movieReleaseValue(item))}"></div><small>OVA 与剧场版仅按日期触发提醒，不使用 TV 的提前分钟设置。</small><div class="release-actions"><button class="button button-quiet save-release" type="button">保存上映日期</button><button class="button button-quiet reset-release" type="button">恢复来源日期</button></div></div>`
       : `<div class="reminder-controls"><label>提前</label><input class="lead" type="number" min="0" max="1440" step="5" value="${Number(selected.lead_minutes) || 0}"><span>分钟</span><label><input class="on-time" type="checkbox" ${selected.on_time ? "checked" : ""}> 准点提醒</label></div>`;
-    const fullTime = movie ? `上映日期：${item.release_date || "待确认"}` : firstTime(item);
+    const fullTime = movie ? `上映日期：${movieReleaseValue(item) || "待确认"}` : firstTime(item);
     const clock = /^(北京|日本) 周(.) (\d\d:\d\d) → (北京|日本) 周(.) (\d\d:\d\d)$/.exec(fullTime);
     const displayTime = clock
       ? `<strong class="r5-time">${clock[3]}</strong><span class="r5-time-caption">周${clock[2]} · ${clock[1]}时间</span>`
@@ -437,7 +442,7 @@ function renderSessionInspector(item) {
     link.href = detailUrl; link.target = "_blank"; link.rel = "noopener noreferrer"; copy.append(link);
   }
   row.append(image, copy);
-  inspector.append(row, glassMake("p", "fusion-inspector-time", isMovie(item) ? `上映日期：${item.release_date || "待确认"}` : firstTime(item)));
+  inspector.append(row, glassMake("p", "fusion-inspector-time", isMovie(item) ? `上映日期：${movieReleaseValue(item) || "待确认"}` : firstTime(item)));
   document.querySelectorAll(".anime-card").forEach(card => card.classList.toggle("fusion-inspected", card.dataset.itemKey === item.key));
 }
 
@@ -546,8 +551,9 @@ async function saveMovieRelease(item, card) {
   try {
     const result = await bridge.apiPost("movie-release", {anime_key: item.key, release_at: input.value});
     item.release_at = result.release_at;
-    window.AnimeControls?.refreshDate(input);
-    card.querySelector(".save-release").textContent = "已保存";
+    configurePeriodControl();
+    render();
+    setStatus("上映日期已保存。", "notice-success");
   } catch (error) {
     card.querySelector(".save-release").textContent = `保存失败：${error.message}`;
   }
@@ -557,10 +563,9 @@ async function resetMovieRelease(item, card) {
   try {
     await bridge.apiPost("movie-release", {anime_key: item.key, release_at: ""});
     item.release_at = "";
-    const input = card.querySelector(".release-at");
-    input.value = movieReleaseValue(item);
-    window.AnimeControls?.refreshDate(input);
-    card.querySelector(".reset-release").textContent = "已恢复";
+    configurePeriodControl();
+    render();
+    setStatus("已恢复来源上映日期。", "notice-success");
   } catch (error) {
     card.querySelector(".reset-release").textContent = `恢复失败：${error.message}`;
   }

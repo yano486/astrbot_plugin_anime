@@ -26,6 +26,20 @@ class Store:
 
 
 class MovieReminderTests(unittest.TestCase):
+    def test_movie_template_receives_target_and_effective_release_date(self):
+        store = Store()
+        store.release_override = "2026-11-05"
+        store.get_preferences = lambda: {"message_templates": {"movie_reminder": "{target}|{release_date}|{release_timezone}"}}
+        messages = []
+
+        async def deliver(target, message):
+            messages.append(message)
+            return True
+
+        count = asyncio.run(ReminderScheduler(store, deliver).check_once(datetime(2026, 11, 5, 0, 0, tzinfo=ZoneInfo("Asia/Shanghai"))))
+        self.assertEqual(count, 1)
+        self.assertEqual(messages, ["group:1|2026-11-05|北京时间"])
+
     def test_movie_card_uses_date_override_without_tv_lead_time(self):
         store = Store()
         store.release_override = "2026-11-05"

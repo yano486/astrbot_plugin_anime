@@ -29,7 +29,7 @@ from .core.time_utils import BJ, JST
 plugin_logger = get_plugin_logger()
 
 
-PLUGIN_VERSION = "0.3.28"
+PLUGIN_VERSION = "0.3.29"
 
 
 @register("astrbot_plugin_anime", "486", "日本动画订阅管理、双时区排期与逐集提醒", PLUGIN_VERSION)

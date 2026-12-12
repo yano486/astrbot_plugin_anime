@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from dataclasses import replace
 import re
 from typing import Any
 
 from ..core.models import Subscription
 from ..core.subscriptions import push_subscription_notice
-from ..core.time_utils import BJ, next_schedule_occurrence
+from ..core.time_utils import BJ, next_schedule_occurrence, schedule_time_in_timezone
 from ..rendering.templates import render_template, template_definitions, validate_message_templates
 
 SCHEDULE_SOURCES = {"earliest", "yuc", "bgmlist", "bangumi"}
@@ -26,7 +27,7 @@ API_ROUTE_DEFINITIONS = (
 )
 
 
-def validate_preferences(payload: Any) -> dict[str, Any]:
+def validate_preferences(payload: Any, *, previous_templates: dict[str, str] | None = None) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("preferences must be an object")
     values = {
@@ -59,7 +60,7 @@ def validate_preferences(payload: Any) -> dict[str, Any]:
     for key in ("daily_table_time", "weekly_table_time"):
         if not isinstance(values[key], str) or not TABLE_TIME_PATTERN.fullmatch(values[key]):
             raise ValueError(f"{key} must use HH:MM format")
-    values["message_templates"] = validate_message_templates(values["message_templates"])
+    values["message_templates"] = validate_message_templates(values["message_templates"], previous_templates=previous_templates)
     return values
 
 
@@ -204,7 +205,8 @@ class AnimeWebAPI:
                     return 200, {"preferences": self.plugin.store.get_preferences(), "template_definitions": template_definitions()}
                 if not isinstance(payload, dict):
                     raise ValueError("preferences must be an object")
-                values = validate_preferences({**self.plugin.store.get_preferences(), **payload})
+                previous = self.plugin.store.get_preferences()
+                values = validate_preferences({**previous, **payload}, previous_templates=previous.get("message_templates", {}))
                 self.plugin.store.set_preferences(values)
                 self.plugin.store.save()
                 return 200, {"preferences": self.plugin.store.get_preferences(), "template_definitions": template_definitions()}
@@ -217,6 +219,7 @@ class AnimeWebAPI:
                 source = str(query.get("source", ""))
                 items = []
                 movie_keys = {item.key for item in self.plugin.store.get_movie_items()}
+                display_timezone = self.plugin.store.get_preferences()["display_timezone"]
                 for item in self.plugin.store.get_all_items():
                     if item.key not in movie_keys and season and season != "all" and item.season and item.season != season:
                         continue
@@ -230,7 +233,7 @@ class AnimeWebAPI:
                         continue
                     if source and source not in item.sources:
                         continue
-                    if weekday and not any(schedule.weekday == weekday for schedule in item.schedules):
+                    if weekday and item.item_type not in {"movie", "ova"} and not any(schedule_time_in_timezone(schedule, display_timezone)[0] == weekday for schedule in item.schedules):
                         continue
                     value = item.to_dict()
                     if item.key in movie_keys:
@@ -346,6 +349,9 @@ class AnimeWebAPI:
                             return 400, {"error": "未添加动画推送，请选择该目标可用的订阅动画"}
                         schedule = None
                         occurrence = None
+                        if item.item_type in {"movie", "ova"}:
+                            release_at = self.plugin.store.get_movie_release_override(item.key)
+                            item = replace(item, release_date=(release_at or item.release_date)[:10])
                         if item.item_type not in {"movie", "ova"} and item.schedules:
                             schedule = item.schedules[0]
                             occurrence = next_schedule_occurrence(datetime.now(BJ), schedule)

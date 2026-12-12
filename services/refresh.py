@@ -38,8 +38,11 @@ class RefreshService:
         items = merge_records(records, schedule_source)
         status = {
             result.source: {
-                "status": result.status,
-                "error": result.error,
+                "status": "error" if result.episode_errors else result.status,
+                "error": "; ".join(part for part in (
+                    result.error,
+                    f"chapter query failures: {result.episode_errors}" if result.episode_errors else "",
+                ) if part),
                 "source_url": result.source_url,
                 "fetched_at": result.fetched_at,
                 "count": len(result.records),
@@ -54,7 +57,8 @@ class RefreshService:
             else:
                 logger.info("[anime] 来源 %s 获取完成：%s 条", name, value["count"])
         if items:
-            failed_sources = {name for name, value in status.items() if value["status"] == "error"}
+            failed_sources = {result.source for result in results if result.status == "error"}
+            failed_chapters = {subject_id for result in results for subject_id in result.episode_errors}
             previous = self.store.get_items()
             new_by_key = {item.key: item for item in items}
             retained = []
@@ -64,15 +68,20 @@ class RefreshService:
                 current = new_by_key.get(old.key)
                 if current is not None and not current.cover_url:
                     current.cover_url = old.cover_url
+                if current is not None and (
+                    current.bangumi_id in failed_chapters or failed_sources.intersection(old.sources)
+                ):
+                    if not current.episodes:
+                        current.episodes = list(old.episodes)
+                    if current.episode_count is None:
+                        current.episode_count = old.episode_count
+                        current.episode_count_confirmed = old.episode_count_confirmed
                 if not failed_sources.intersection(old.sources):
                     continue
                 if current is None:
                     old.data_status = "partial" if old.data_status != "conflict" else old.data_status
                     retained.append(old)
                     continue
-                if not current.episodes and old.episodes:
-                    current.episodes = list(old.episodes)
-                    current.episode_count = old.episode_count
                 for schedule in old.schedules:
                     if schedule.source in failed_sources and not any(
                         existing.source == schedule.source

@@ -81,4 +81,6 @@ footer{border-color:var(--line);padding:18px 0 22px;margin-top:34px;font-size:11
   .r5-time-caption{font-size:12px}
 }
 @media(hover:hover) and (pointer:fine){.view-tab:hover,.r5-settings-tab:hover,.r5-template-item:hover{color:var(--accent);background:var(--surface)}.weekday-buttons button:not(.active):hover{background:var(--surface);color:var(--accent)}.r5-subscribe:hover{box-shadow:0 3px 13px #16394b38}.cover{transition:transform 180ms ease-out}.cover-link:hover .cover{transform:scale(1.025)}}
+/* Keep filter popovers above the catalogue's cover stacking contexts. */
+.fusion-filters{position:relative;z-index:2}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important;scroll-behavior:auto!important}.cover-link:hover .cover{transform:none}button:active{transform:none}}

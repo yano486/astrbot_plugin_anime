@@ -17,6 +17,9 @@ def format_reminder(
     display_timezone: str = "Asia/Shanghai",
     template_key: str = "reminder_lead",
     template_overrides: dict[str, str] | None = None,
+    *,
+    lead_minutes: int | None = None,
+    target: str = "",
 ) -> str:
     bj_day, bj_hour, bj_minute = schedule_time_in_timezone(schedule, "Asia/Shanghai")
     jst_day, jst_hour, jst_minute = schedule_time_in_timezone(schedule, "Asia/Tokyo")
@@ -27,7 +30,7 @@ def format_reminder(
         "Asia/Shanghai": f"北京时间：周{WEEKDAYS[bj_day]} {bj_hour:02d}:{bj_minute:02d}",
         "Asia/Tokyo": f"日本时间：周{WEEKDAYS[jst_day]} {jst_hour:02d}:{jst_minute:02d}",
     }
-    secondary = "Asia/Tokyo" if display_timezone == "Asia/Shanghai" else "Asia/Shanghai"
+    display_day, _, _ = schedule_time_in_timezone(schedule, display_timezone)
     values = template_context({
         "title": title,
         "item_type": item.item_type.upper(),
@@ -37,8 +40,10 @@ def format_reminder(
         "display_time": times[display_timezone],
         "source": source_text,
         "schedule_note": status,
-        "weekday": WEEKDAYS[bj_day],
+        "weekday": WEEKDAYS[display_day],
         "raw_time": schedule.raw_time,
+        "lead_minutes": lead_minutes,
+        "target": target,
     })
     return render_template(template_key, values, template_overrides)
 
@@ -50,6 +55,8 @@ def format_movie_reminder(
     date_only: bool = False,
     display_timezone: str = "Asia/Shanghai",
     template_overrides: dict[str, str] | None = None,
+    *,
+    target: str = "",
 ) -> str:
     title = item.title_cn or item.title
     zone_label = "北京时间" if display_timezone == "Asia/Shanghai" else "日本时间"
@@ -70,6 +77,7 @@ def format_movie_reminder(
         "release_timezone": zone_label,
         "schedule_note": precision,
         "source": "、".join(item.sources) or "Bangumi",
+        "target": target,
     })
     return render_template("movie_reminder", values, template_overrides)
 

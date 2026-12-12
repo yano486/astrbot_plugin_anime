@@ -17,6 +17,8 @@ class SourceResult:
     fetched_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     )
+    # Catalogue status and per-subject chapter failures are independent.
+    episode_errors: dict[int, str] = field(default_factory=dict)
 
 
 class SourceAdapter:

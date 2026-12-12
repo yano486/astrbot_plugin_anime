@@ -72,3 +72,11 @@ def episode_label(
     if isinstance(total, int) and total >= number > 0:
         return f"第 {number} / {total} 集"
     return f"第 {number} 集"
+
+
+def is_airing_within_episode_limit(item: AnimeItem, schedule: Schedule | None, airing_at: datetime) -> bool:
+    """Only an explicit total can end a recurrence; chapter counts cannot."""
+    if not item.episode_count_confirmed or not item.episode_count or item.episode_count <= 0:
+        return True
+    number = _scheduled_episode_number(item, schedule, airing_at)
+    return number is None or number <= item.episode_count

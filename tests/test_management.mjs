@@ -277,6 +277,74 @@ test('all-types broadcast filter matches seasons and movie release months', () =
   assert.equal(app.run('matchesCatalogPeriod({item_type:"web",season:"2025-10"}, "", "2026-10")'), false);
 });
 
+test('broadcast quarter, half-year and whole-year include every movie release month', () => {
+  const app = setup(async () => ({}));
+  for (const period of ['2026-10', '2026-h2', '2026-all']) {
+    for (const month of ['10', '11', '12']) {
+      assert.equal(app.run(`matchesCatalogPeriod({item_type:"movie",release_date:"2026-${month}-15"}, "", "${period}")`), true);
+    }
+  }
+  assert.equal(app.run('matchesCatalogPeriod({item_type:"movie",release_date:"2026-09-30"}, "", "2026-10")'), false);
+  assert.equal(app.run('matchesCatalogPeriod({item_type:"movie",release_date:"2027-01-01"}, "", "2026-all")'), false);
+});
+
+test('movie period filtering uses the effective date from a manual override', () => {
+  const app = setup(async () => ({}));
+  assert.equal(app.run('matchesCatalogPeriod({item_type:"movie",release_date:"2026-12-20",release_at:"2027-01-05"}, "", "2027-01")'), true);
+  assert.equal(app.run('matchesCatalogPeriod({item_type:"movie",release_date:"2026-12-20",release_at:"2027-01-05"}, "movie", "2026")'), false);
+  assert.equal(app.run('periodOptions("movie", [{item_type:"movie",release_date:"2026-12-20",release_at:"2028-01-05"}]).some(option => option.value === "2028")'), true);
+});
+
+test('movie inspector displays the same effective release date as its card', () => {
+  const app = setup(async () => ({}));
+  const inspector = app.element('.glass-inspector');
+  inspector.append = (...children) => inspector.children.push(...children);
+  app.run('renderSessionInspector({key:"movie", title:"Movie", item_type:"movie", release_date:"2026-12-15", release_at:"2028-01-08"})');
+  assert.equal(inspector.children.at(-1).textContent, '上映日期：2028-01-08');
+});
+
+test('weekday filtering follows Beijing and Japan display time including extended clocks', () => {
+  const app = setup(async () => ({}));
+  class CatalogElement extends Element {
+    dataset = {};
+    querySelector() { return new Element(); }
+  }
+  app.document.createElement = () => new CatalogElement();
+  app.element('#type').value = 'tv';
+  app.element('#period').value = '2026-10';
+  app.run('state.items = [{key:"midnight",title:"Midnight",item_type:"tv",season:"2026-10",schedules:[{weekday:1,hour:0,minute:30}]}]; state.weekday = "7"; render()');
+  assert.equal(app.element('#count').textContent, '1 部');
+  app.run('state.preferences.display_timezone="Asia/Tokyo"; render()');
+  assert.equal(app.element('#count').textContent, '0 部');
+  app.run('state.weekday="1"; render()');
+  assert.equal(app.element('#count').textContent, '1 部');
+  app.run('state.items[0].schedules[0].hour=25; state.weekday="2"; render()');
+  assert.equal(app.element('#count').textContent, '1 部');
+});
+
+test('saving and resetting a movie date immediately updates year choices and visible count', async () => {
+  const app = setup(async () => ({}), async (_endpoint, body) => ({release_at: body.release_at}));
+  class CatalogElement extends Element {
+    dataset = {};
+    querySelector() { return new Element(); }
+  }
+  app.document.createElement = () => new CatalogElement();
+  app.element('#type').value = 'movie';
+  app.run('state.items = [{key:"movie", title:"Movie", item_type:"movie", release_date:"2026-12-15"}]; configurePeriodControl(); render()');
+  assert.equal(app.element('#count').textContent, '1 部');
+  app.expose('testCard', {querySelector: () => ({value: '2028-01-08'})});
+  await app.run('saveMovieRelease(state.items[0], testCard)');
+  assert.equal(app.element('#count').textContent, '0 部');
+  assert.ok(app.element('#period').children.some(option => option.value === '2028'));
+  app.element('#period').value = '2028';
+  app.run('render()');
+  assert.equal(app.element('#count').textContent, '1 部');
+  await app.run('resetMovieRelease(state.items[0], testCard)');
+  assert.equal(app.element('#period').value, '2026');
+  assert.equal(app.element('#count').textContent, '1 部');
+  assert.ok(!app.element('#period').children.some(option => option.value === '2028'));
+});
+
 test('year catalog queries load all cached seasons for client-side year filtering', async () => {
   const calls = [];
   const app = setup(async (endpoint, params) => {

@@ -3,16 +3,37 @@ from __future__ import annotations
 import asyncio
 import unittest
 from datetime import date, datetime
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from astrbot_plugin_anime.core.episodes import episode_for_airing, episode_label
 from astrbot_plugin_anime.core.merge import merge_records
 from astrbot_plugin_anime.core.models import AnimeItem, Episode, Schedule, SourceRecord
 from astrbot_plugin_anime.core.time_utils import BJ, next_schedule_occurrence
-from astrbot_plugin_anime.sources.bangumi import parse_bangumi_episodes
+from astrbot_plugin_anime.sources.bangumi import BangumiAdapter, parse_bangumi_episodes, parse_bangumi_payload
 
 
 class EpisodeTests(unittest.TestCase):
+    def test_special_and_fractional_chapters_are_not_regular_episodes(self):
+        episodes = parse_bangumi_episodes({"data": [
+            {"sort": 1, "type": 0}, {"sort": 2.5, "type": 0},
+            {"sort": 99, "type": 1}, {"sort": "2", "type": 0},
+        ]})
+        self.assertEqual([episode.number for episode in episodes], [1, 2])
+
+    def test_explicit_subject_total_survives_an_incomplete_chapter_list(self):
+        record = parse_bangumi_payload({"data": [{"id": 101, "type": 2, "platform": "TV", "name": "Test", "eps": 13, "total_episodes": 2}]})[0]
+        record.episodes = [Episode(1), Episode(2)]
+        item = merge_records([record])[0]
+        self.assertEqual(item.episode_count, 13)
+        self.assertTrue(item.episode_count_confirmed)
+        self.assertTrue(AnimeItem.from_dict(item.to_dict()).episode_count_confirmed)
+
+    def test_database_chapter_count_does_not_confirm_an_end_when_regular_total_is_unknown(self):
+        record = parse_bangumi_payload({"data": [{"id": 101, "type": 2, "platform": "TV", "name": "Test", "total_episodes": 2, "eps": 0}]})[0]
+        self.assertFalse(record.episode_count_confirmed)
+        self.assertIsNone(record.episode_count)
+
     def test_bangumi_episode_payload_keeps_number_airdate_and_status(self) -> None:
         episodes = parse_bangumi_episodes({
             "data": [
@@ -216,6 +237,86 @@ class EpisodeTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
             asyncio.run(adapter.fetch_episodes(101))
+
+
+class EpisodeCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from aiohttp import ClientSession, web
+        from aiohttp.test_utils import TestServer
+
+        self.chapters = [{"sort": 1, "type": 0}]
+        self.status = 200
+        self.requests = 0
+        self.declared_total = None
+        self.page_payloads = None
+
+        async def episodes(request):
+            self.assertEqual(request.query["subject_id"], "101")
+            self.requests += 1
+            if self.page_payloads is not None:
+                offset = int(request.query["offset"])
+                return web.json_response(self.page_payloads[0 if offset == 0 else 1])
+            return web.json_response({"data": self.chapters, "total": len(self.chapters) if self.declared_total is None else self.declared_total}, status=self.status)
+
+        app = web.Application()
+        app.router.add_get("/episodes", episodes)
+        self.server = TestServer(app)
+        await self.server.start_server()
+        self.session = ClientSession()
+        self.adapter = BangumiAdapter(self.session)
+        self.adapter.episodes_url = str(self.server.make_url("/episodes"))
+
+    async def asyncTearDown(self):
+        await self.session.close()
+        await self.server.close()
+
+    async def test_expired_chapter_cache_fetches_new_chapters(self):
+        with patch("astrbot_plugin_anime.sources.bangumi.monotonic", return_value=1000, create=True):
+            self.assertEqual(len(await self.adapter.fetch_episodes(101)), 1)
+        self.chapters = [{"sort": number, "type": 0} for number in range(1, 14)]
+        with patch("astrbot_plugin_anime.sources.bangumi.monotonic", return_value=1001, create=True):
+            self.assertEqual(len(await self.adapter.fetch_episodes(101)), 1)
+        with patch("astrbot_plugin_anime.sources.bangumi.monotonic", return_value=1000 + 86400, create=True):
+            self.assertEqual(len(await self.adapter.fetch_episodes(101)), 13)
+        self.assertEqual(self.requests, 2)
+
+    async def test_empty_chapter_result_is_retried_when_source_adds_chapters(self):
+        self.chapters = []
+        self.assertEqual(await self.adapter.fetch_episodes(101), [])
+        self.chapters = [{"sort": 1, "type": 0}]
+        self.assertEqual(len(await self.adapter.fetch_episodes(101)), 1)
+        self.assertEqual(self.requests, 2)
+
+    async def test_failed_request_is_retried_after_source_recovers(self):
+        self.status = 503
+        with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+            await self.adapter.fetch_episodes(101)
+        self.status = 200
+        self.assertEqual(len(await self.adapter.fetch_episodes(101)), 1)
+        self.assertEqual(self.requests, 2)
+
+    async def test_premature_empty_page_reports_failure_and_does_not_cache_partial_data(self):
+        self.declared_total = 13
+        self.chapters = []
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            await self.adapter.fetch_episodes(101)
+        self.chapters = [{"sort": number, "type": 0} for number in range(1, 14)]
+        self.assertEqual(len(await self.adapter.fetch_episodes(101)), 13)
+        self.assertEqual(self.requests, 2)
+
+    async def test_later_page_cannot_erase_the_declared_total_and_cache_partial_chapters(self):
+        chapters = [{"sort": number, "type": 0} for number in range(1, 114)]
+        for tail in ({}, {"total": None}, {"total": 0}, {"total": 100}):
+            with self.subTest(tail=tail):
+                self.requests = 0
+                self.adapter._episode_cache.clear()
+                self.page_payloads = [{"data": chapters[:100], "total": 113}, {"data": [], **tail}]
+                with self.assertRaisesRegex(RuntimeError, "incomplete: 100/113"):
+                    await self.adapter.fetch_episodes(101)
+                self.assertNotIn(101, self.adapter._episode_cache)
+                self.page_payloads[1] = {"data": chapters[100:], "total": 113}
+                self.assertEqual(len(await self.adapter.fetch_episodes(101)), 113)
+                self.assertEqual(self.requests, 4)
 
 
 if __name__ == "__main__":
